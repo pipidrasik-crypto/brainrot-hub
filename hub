@@ -1,0 +1,3059 @@
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local SoundService = game:GetService("SoundService")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+if PlayerGui:FindFirstChild("CleanDarkGridUI") then
+	PlayerGui.CleanDarkGridUI:Destroy()
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "CleanDarkGridUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+ScreenGui.Parent = PlayerGui
+
+local ArrowsOverlay = Instance.new("Frame")
+ArrowsOverlay.Name = "ArrowsOverlay"
+ArrowsOverlay.Size = UDim2.new(1, 0, 1, 0)
+ArrowsOverlay.BackgroundTransparency = 1
+ArrowsOverlay.ZIndex = 1
+ArrowsOverlay.Parent = ScreenGui
+
+local DEFAULT_SIZE = UDim2.new(0, 760, 0, 450)
+local MIN_SIZE = Vector2.new(580, 340)
+local MAX_SIZE = Vector2.new(1250, 780)
+
+local Themes = {
+	["Белая"] = {
+		Accent = Color3.fromRGB(255, 255, 255),
+		Tint = Color3.fromRGB(11, 11, 15),
+		Border = Color3.fromRGB(72, 72, 86)
+	},
+	["Оранжевая"] = {
+		Accent = Color3.fromRGB(255, 145, 40),
+		Tint = Color3.fromRGB(20, 13, 9),
+		Border = Color3.fromRGB(125, 72, 28)
+	},
+	["Красная"] = {
+		Accent = Color3.fromRGB(255, 65, 75),
+		Tint = Color3.fromRGB(20, 10, 12),
+		Border = Color3.fromRGB(125, 38, 45)
+	},
+	["Синяя"] = {
+		Accent = Color3.fromRGB(65, 155, 255),
+		Tint = Color3.fromRGB(10, 14, 22),
+		Border = Color3.fromRGB(40, 85, 135)
+	},
+	["Новогодняя"] = {
+		Accent = Color3.fromRGB(95, 245, 175),
+		Tint = Color3.fromRGB(11, 24, 20),
+		Border = Color3.fromRGB(235, 75, 95)
+	}
+}
+
+local Colors = {
+	MainBg = Themes["Белая"].Tint,
+	TopBar = Color3.fromRGB(8, 8, 11),
+	SidebarBg = Color3.fromRGB(14, 14, 19),
+	PanelBg = Color3.fromRGB(18, 18, 25),
+	Element = Color3.fromRGB(27, 27, 36),
+	ElementHover = Color3.fromRGB(42, 42, 55),
+	Accent = Themes["Белая"].Accent,
+	Danger = Color3.fromRGB(225, 65, 70),
+	TextMain = Color3.fromRGB(246, 246, 250),
+	TextDim = Color3.fromRGB(155, 155, 170),
+	Border = Themes["Белая"].Border
+}
+
+-- ==================== ЗВУКОВОЙ ОТКЛИК ====================
+local SoundVolume = 0.45
+local clickSound = Instance.new("Sound")
+clickSound.Name = "UiToggleClickSound"
+clickSound.SoundId = "rbxassetid://6895079853"
+clickSound.Volume = SoundVolume
+clickSound.Parent = SoundService
+
+local function PlayUiSound(stateOrPitch)
+	if SoundVolume <= 0.001 then return end
+	local s = clickSound:Clone()
+	if stateOrPitch == true then
+		s.PlaybackSpeed = 1.18
+	elseif stateOrPitch == false then
+		s.PlaybackSpeed = 0.88
+	elseif type(stateOrPitch) == "number" then
+		s.PlaybackSpeed = stateOrPitch
+	else
+		s.PlaybackSpeed = 1.0
+	end
+	s.Volume = SoundVolume
+	s.Parent = SoundService
+	s:Play()
+	s.Ended:Connect(function()
+		if s and s.Parent then s:Destroy() end
+	end)
+end
+
+local CustomMenuKey = nil
+local isBindingMenuKey = false
+local FocusFadeAlpha = 0.88
+
+local sliderSound = Instance.new("Sound")
+sliderSound.Name = "UiSliderTickSound"
+sliderSound.SoundId = "rbxassetid://6042053626"
+sliderSound.Volume = SoundVolume * 0.55
+sliderSound.Parent = SoundService
+
+local hoverSound = Instance.new("Sound")
+hoverSound.Name = "UiHoverSound"
+hoverSound.SoundId = "rbxassetid://6895079853"
+hoverSound.Volume = SoundVolume * 0.22
+hoverSound.Parent = SoundService
+
+local focusSound = Instance.new("Sound")
+focusSound.Name = "UiFocusSound"
+focusSound.SoundId = "rbxassetid://9119713951"
+focusSound.Volume = SoundVolume * 0.55
+focusSound.Parent = SoundService
+
+local bindSound = Instance.new("Sound")
+bindSound.Name = "UiBindSound"
+bindSound.SoundId = "rbxassetid://4590662766"
+bindSound.Volume = SoundVolume * 0.7
+bindSound.Parent = SoundService
+
+local lastSliderTick = 0
+local lastHoverTick = 0
+
+local function PlayHoverSound()
+	if SoundVolume <= 0.001 then return end
+	local now = os.clock()
+	if now - lastHoverTick < 0.07 then return end
+	lastHoverTick = now
+	pcall(function()
+		local s = hoverSound:Clone()
+		s.PlaybackSpeed = 1.38
+		s.Volume = math.clamp(SoundVolume * 0.22, 0, 1)
+		s.Parent = SoundService
+		s:Play()
+		s.Ended:Connect(function()
+			if s and s.Parent then s:Destroy() end
+		end)
+	end)
+end
+
+local function PlayFocusSound(entering)
+	if SoundVolume <= 0.001 then return end
+	pcall(function()
+		local s = focusSound:Clone()
+		s.PlaybackSpeed = entering and 1.15 or 0.92
+		s.Volume = math.clamp(SoundVolume * 0.55, 0, 1)
+		s.Parent = SoundService
+		s:Play()
+		s.Ended:Connect(function()
+			if s and s.Parent then s:Destroy() end
+		end)
+	end)
+end
+
+local function PlayBindSound()
+	if SoundVolume <= 0.001 then return end
+	pcall(function()
+		local s = bindSound:Clone()
+		s.PlaybackSpeed = 1.1
+		s.Volume = math.clamp(SoundVolume * 0.7, 0, 1)
+		s.Parent = SoundService
+		s:Play()
+		s.Ended:Connect(function()
+			if s and s.Parent then s:Destroy() end
+		end)
+	end)
+end
+
+local function PlaySliderSound(ratio)
+	if SoundVolume <= 0.001 then return end
+	local now = os.clock()
+	if now - lastSliderTick < 0.045 then return end
+	lastSliderTick = now
+	pcall(function()
+		local s = sliderSound:Clone()
+		local r = math.clamp(ratio or 0.5, 0, 1)
+		s.PlaybackSpeed = 0.85 + r * 0.55
+		s.Volume = math.clamp(SoundVolume * 0.55, 0, 1)
+		s.Parent = SoundService
+		s:Play()
+		s.Ended:Connect(function()
+			if s and s.Parent then s:Destroy() end
+		end)
+	end)
+end
+
+local function AddCorner(parent, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius)
+	c.Parent = parent
+	return c
+end
+
+local function AddStroke(parent, color, thickness, transparency)
+	local s = Instance.new("UIStroke")
+	s.Color = color or Colors.Border
+	s.Thickness = thickness or 1
+	s.Transparency = transparency or 0
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = parent
+	return s
+end
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = DEFAULT_SIZE
+MainFrame.Position = UDim2.new(0.5, -380, 0.5, -225)
+MainFrame.BackgroundColor3 = Colors.MainBg
+MainFrame.BackgroundTransparency = 0.14
+MainFrame.BorderSizePixel = 0
+MainFrame.ClipsDescendants = true
+MainFrame.ZIndex = 5
+MainFrame.Parent = ScreenGui
+
+AddCorner(MainFrame, 18)
+local MainStroke = AddStroke(MainFrame, Colors.Border, 1.5, 0.1)
+
+local MainGrad = Instance.new("UIGradient")
+MainGrad.Rotation = 135
+MainGrad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 190, 210))
+})
+MainGrad.Parent = MainFrame
+
+local UIScale = Instance.new("UIScale")
+UIScale.Scale = 0
+UIScale.Parent = MainFrame
+
+local MenuScaleMultiplier = 1.0
+local UseGrayTransparentBg = false
+local GridVisibleEnabled = true
+local isOpen = true
+local isDestroyed = false
+
+local SnowContainer = Instance.new("Frame")
+SnowContainer.Name = "SnowContainer"
+SnowContainer.Size = UDim2.new(1, 0, 1, 0)
+SnowContainer.BackgroundTransparency = 1
+SnowContainer.Visible = false
+SnowContainer.ZIndex = 6
+SnowContainer.Parent = MainFrame
+
+local GridContainer = Instance.new("Frame")
+GridContainer.Name = "GridContainer"
+GridContainer.Size = UDim2.new(1, 0, 1, 0)
+GridContainer.BackgroundTransparency = 1
+GridContainer.ZIndex = 7
+GridContainer.Parent = MainFrame
+
+local GridLayout = Instance.new("UIGridLayout")
+GridLayout.CellSize = UDim2.new(0, 26, 0, 26)
+GridLayout.CellPadding = UDim2.new(0, 0, 0, 0)
+GridLayout.Parent = GridContainer
+
+local GridStrokes = {}
+for i = 1, 1600 do
+	local cell = Instance.new("Frame")
+	cell.BackgroundTransparency = 1
+	cell.ZIndex = 7
+	cell.Parent = GridContainer
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Colors.Accent
+	stroke.Transparency = 0.93
+	stroke.Thickness = 1
+	stroke.Parent = cell
+	table.insert(GridStrokes, stroke)
+end
+
+local TopBar = Instance.new("Frame")
+TopBar.Name = "TopBar"
+TopBar.Size = UDim2.new(1, -16, 0, 42)
+TopBar.Position = UDim2.new(0, 8, 0, 8)
+TopBar.BackgroundColor3 = Colors.TopBar
+TopBar.BackgroundTransparency = 0.12
+TopBar.BorderSizePixel = 0
+TopBar.ZIndex = 12
+TopBar.Parent = MainFrame
+
+AddCorner(TopBar, 12)
+local TopStroke = AddStroke(TopBar, Colors.Border, 1, 0.25)
+
+local AccentPill = Instance.new("Frame")
+AccentPill.Size = UDim2.new(0, 4, 0, 18)
+AccentPill.Position = UDim2.new(0, 12, 0.5, -9)
+AccentPill.BackgroundColor3 = Colors.Accent
+AccentPill.BorderSizePixel = 0
+AccentPill.ZIndex = 13
+AccentPill.Parent = TopBar
+AddCorner(AccentPill, 4)
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -70, 1, 0)
+Title.Position = UDim2.new(0, 24, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "STUDIO UI  //  STEAL A BRAINROT  [CTRL / K]"
+Title.TextColor3 = Colors.TextMain
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 13
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.ZIndex = 13
+Title.Parent = TopBar
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Name = "CloseBtn"
+CloseBtn.Size = UDim2.new(0, 28, 0, 28)
+CloseBtn.Position = UDim2.new(1, -36, 0.5, -14)
+CloseBtn.BackgroundColor3 = Colors.Element
+CloseBtn.Text = "×"
+CloseBtn.TextColor3 = Colors.TextMain
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.TextSize = 17
+CloseBtn.AutoButtonColor = false
+CloseBtn.ZIndex = 14
+CloseBtn.Parent = TopBar
+AddCorner(CloseBtn, 9)
+
+CloseBtn.MouseEnter:Connect(function()
+	TweenService:Create(CloseBtn, TweenInfo.new(0.15), {BackgroundColor3 = Colors.Danger}):Play()
+end)
+CloseBtn.MouseLeave:Connect(function()
+	TweenService:Create(CloseBtn, TweenInfo.new(0.15), {BackgroundColor3 = Colors.Element}):Play()
+end)
+
+local Sidebar = Instance.new("ScrollingFrame")
+Sidebar.Name = "Sidebar"
+Sidebar.Size = UDim2.new(0, 148, 1, -66)
+Sidebar.Position = UDim2.new(0, 8, 0, 58)
+Sidebar.BackgroundColor3 = Colors.SidebarBg
+Sidebar.BackgroundTransparency = 0.2
+Sidebar.BorderSizePixel = 0
+Sidebar.ScrollBarThickness = 2
+Sidebar.ScrollBarImageColor3 = Colors.Accent
+Sidebar.ZIndex = 20
+Sidebar.Parent = MainFrame
+
+AddCorner(Sidebar, 14)
+local SideStroke = AddStroke(Sidebar, Colors.Border, 1, 0.25)
+
+local WorkArea = Instance.new("Frame")
+WorkArea.Name = "WorkArea"
+WorkArea.Size = UDim2.new(1, -164, 1, -66)
+WorkArea.Position = UDim2.new(0, 160, 0, 58)
+WorkArea.BackgroundTransparency = 1
+WorkArea.ZIndex = 15
+WorkArea.Parent = MainFrame
+
+local Tabs = {}
+local Pages = {}
+local PageStrokes = {}
+local AllElementStrokes = {}
+local FirstTab = true
+
+local function StyleCard(frame, radius)
+	AddCorner(frame, radius or 10)
+	local st = AddStroke(frame, Colors.Border, 1, 0.25)
+	table.insert(AllElementStrokes, st)
+	if frame:IsA("TextButton") then
+		frame.AutoButtonColor = false
+		frame.MouseEnter:Connect(function()
+			TweenService:Create(frame, TweenInfo.new(0.16), {BackgroundColor3 = Colors.ElementHover}):Play()
+		end)
+		frame.MouseLeave:Connect(function()
+			TweenService:Create(frame, TweenInfo.new(0.16), {BackgroundColor3 = Colors.Element}):Play()
+		end)
+	end
+	return st
+end
+
+local activeFocusedCard = nil
+local focusSavedProps = {}
+
+local function IsDescendantOrSelf(obj, root)
+	if not obj or not root then return false end
+	return obj == root or obj:IsDescendantOf(root)
+end
+
+local function SetSliderFocusMode(targetCard)
+	if isDestroyed then return end
+	if activeFocusedCard == targetCard then return end
+
+	if targetCard ~= nil then
+		if activeFocusedCard == nil then
+			focusSavedProps = {}
+			PlayFocusSound(true)
+			for _, desc in ipairs(MainFrame:GetDescendants()) do
+				if not IsDescendantOrSelf(desc, targetCard) and desc ~= GridContainer and desc ~= SnowContainer and not desc:IsDescendantOf(GridContainer) and not desc:IsDescendantOf(SnowContainer) then
+					local saved = {}
+					if desc:IsA("GuiObject") then
+						saved.BgT = desc.BackgroundTransparency
+						if desc.BackgroundTransparency < 0.99 then
+							TweenService:Create(desc, TweenInfo.new(0.16, Enum.EasingStyle.Quad), {
+								BackgroundTransparency = math.clamp(desc.BackgroundTransparency + (1 - desc.BackgroundTransparency) * FocusFadeAlpha, 0, 0.97)
+							}):Play()
+						end
+					end
+					if desc:IsA("TextLabel") or desc:IsA("TextButton") or desc:IsA("TextBox") then
+						saved.TxtT = desc.TextTransparency
+						TweenService:Create(desc, TweenInfo.new(0.16, Enum.EasingStyle.Quad), {
+							TextTransparency = math.clamp(FocusFadeAlpha, 0.1, 0.95)
+						}):Play()
+					end
+					if desc:IsA("UIStroke") then
+						saved.StrT = desc.Transparency
+						TweenService:Create(desc, TweenInfo.new(0.16, Enum.EasingStyle.Quad), {
+							Transparency = math.clamp(desc.Transparency + (1 - desc.Transparency) * FocusFadeAlpha, 0, 0.97)
+						}):Play()
+					end
+					if next(saved) ~= nil then
+						focusSavedProps[desc] = saved
+					end
+				end
+			end
+
+			focusSavedProps[MainFrame] = { BgT = MainFrame.BackgroundTransparency }
+			TweenService:Create(MainFrame, TweenInfo.new(0.16), { BackgroundTransparency = 0.65 }):Play()
+			TweenService:Create(MainStroke, TweenInfo.new(0.16), { Transparency = 0.85 }):Play()
+
+			focusSavedProps[targetCard] = { BgT = targetCard.BackgroundTransparency }
+			TweenService:Create(targetCard, TweenInfo.new(0.14), { BackgroundTransparency = 0.04 }):Play()
+			local cardStroke = targetCard:FindFirstChildOfClass("UIStroke")
+			if cardStroke then
+				focusSavedProps[cardStroke] = { StrT = cardStroke.Transparency, StrCol = cardStroke.Color, StrThick = cardStroke.Thickness }
+				TweenService:Create(cardStroke, TweenInfo.new(0.14), {
+					Transparency = 0,
+					Color = Colors.Accent,
+					Thickness = 1.8
+				}):Play()
+			end
+		end
+		activeFocusedCard = targetCard
+	else
+		if activeFocusedCard ~= nil then
+			PlayFocusSound(false)
+			for obj, props in pairs(focusSavedProps) do
+				if obj and obj.Parent then
+					local tweenGoals = {}
+					if props.BgT ~= nil then tweenGoals.BackgroundTransparency = props.BgT end
+					if props.TxtT ~= nil then tweenGoals.TextTransparency = props.TxtT end
+					if props.StrT ~= nil then tweenGoals.Transparency = props.StrT end
+					if props.StrCol ~= nil then tweenGoals.Color = props.StrCol end
+					if props.StrThick ~= nil then tweenGoals.Thickness = props.StrThick end
+					if next(tweenGoals) ~= nil then
+						TweenService:Create(obj, TweenInfo.new(0.2, Enum.EasingStyle.Quad), tweenGoals):Play()
+					end
+				end
+			end
+			focusSavedProps = {}
+			activeFocusedCard = nil
+		end
+	end
+end
+
+local function CreateCleanTab(tabName, index)
+	local TabBtn = Instance.new("TextButton")
+	TabBtn.Name = tabName .. "Btn"
+	TabBtn.Size = UDim2.new(1, -18, 0, 36)
+	TabBtn.Position = UDim2.new(0, 9, 0, 10 + (index - 1) * 42)
+	TabBtn.BackgroundColor3 = Colors.Element
+	TabBtn.BackgroundTransparency = FirstTab and 0.08 or 0.65
+	TabBtn.Text = tabName
+	TabBtn.TextColor3 = FirstTab and Colors.TextMain or Colors.TextDim
+	TabBtn.Font = Enum.Font.GothamSemibold
+	TabBtn.TextSize = 13
+	TabBtn.AutoButtonColor = false
+	TabBtn.ZIndex = 25
+	TabBtn.Parent = Sidebar
+
+	Sidebar.CanvasSize = UDim2.new(0, 0, 0, 20 + index * 42)
+
+	AddCorner(TabBtn, 10)
+	local BtnStroke = AddStroke(TabBtn, Colors.Border, 1, FirstTab and 0.1 or 0.65)
+
+	local Ind = Instance.new("Frame")
+	Ind.Size = UDim2.new(0, 4, 0, FirstTab and 20 or 0)
+	Ind.Position = UDim2.new(0, 4, 0.5, 0)
+	Ind.AnchorPoint = Vector2.new(0, 0.5)
+	Ind.BackgroundColor3 = Colors.Accent
+	Ind.BorderSizePixel = 0
+	Ind.ZIndex = 26
+	Ind.Parent = TabBtn
+	AddCorner(Ind, 4)
+
+	local Page = Instance.new("ScrollingFrame")
+	Page.Name = tabName .. "Page"
+	Page.Size = UDim2.new(1, -4, 1, 0)
+	Page.Position = UDim2.new(0, 0, 0, 0)
+	Page.BackgroundColor3 = Colors.PanelBg
+	Page.BackgroundTransparency = 0.35
+	Page.BorderSizePixel = 0
+	Page.ScrollBarThickness = 3
+	Page.ScrollBarImageColor3 = Colors.Accent
+	Page.Visible = FirstTab
+	Page.ZIndex = 16
+	Page.Parent = WorkArea
+
+	AddCorner(Page, 14)
+	local PageStroke = AddStroke(Page, Colors.Border, 1, 0.25)
+	table.insert(PageStrokes, PageStroke)
+
+	local PageLayout = Instance.new("UIListLayout")
+	PageLayout.Padding = UDim.new(0, 10)
+	PageLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	PageLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	PageLayout.Parent = Page
+
+	local PagePad = Instance.new("UIPadding")
+	PagePad.PaddingTop = UDim.new(0, 12)
+	PagePad.PaddingBottom = UDim.new(0, 20)
+	PagePad.PaddingLeft = UDim.new(0, 12)
+	PagePad.PaddingRight = UDim.new(0, 12)
+	PagePad.Parent = Page
+
+	PageLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+		Page.CanvasSize = UDim2.new(0, 0, 0, PageLayout.AbsoluteContentSize.Y + 32)
+	end)
+
+	TabBtn.MouseButton1Click:Connect(function()
+		PlayUiSound(1.08)
+		for _, t in ipairs(Tabs) do
+			TweenService:Create(t.Btn, TweenInfo.new(0.2), {BackgroundTransparency = 0.65, TextColor3 = Colors.TextDim}):Play()
+			TweenService:Create(t.Stroke, TweenInfo.new(0.2), {Transparency = 0.65}):Play()
+			TweenService:Create(t.Ind, TweenInfo.new(0.2), {Size = UDim2.new(0, 4, 0, 0)}):Play()
+		end
+		for _, p in ipairs(Pages) do
+			p.Visible = false
+		end
+
+		Page.Visible = true
+		TweenService:Create(TabBtn, TweenInfo.new(0.2), {BackgroundTransparency = 0.08, TextColor3 = Colors.TextMain}):Play()
+		TweenService:Create(BtnStroke, TweenInfo.new(0.2), {Transparency = 0.1}):Play()
+		TweenService:Create(Ind, TweenInfo.new(0.22, Enum.EasingStyle.Back), {Size = UDim2.new(0, 4, 0, 20)}):Play()
+	end)
+
+	table.insert(Tabs, {Btn = TabBtn, Ind = Ind, Stroke = BtnStroke})
+	table.insert(Pages, Page)
+	FirstTab = false
+	return Page
+end
+
+local CombatPage = CreateCleanTab("Combat", 1)
+local FarmPage = CreateCleanTab("Farm", 2)
+local TeleportPage = CreateCleanTab("Teleport", 3)
+local UtilitsPage = CreateCleanTab("Utilits", 4)
+local SettingsPage = CreateCleanTab("Settings", 5)
+
+local SelectedTargetName = LocalPlayer.Name
+local isSpectating = false
+local MyWalkSpeed = 16
+local MyJumpPower = 50
+local MyFovValue = 70
+local DropdownOpen = false
+
+-- ==================== БЕЗОПАСНЫЙ ТЕЛЕПОРТ (АНТИ-ОТКАТ) ====================
+local antiRubberbandConn = nil
+local function SafeTeleportCFrame(targetCFrame, holdFrames)
+	local char = LocalPlayer.Character
+	if not char then return end
+	local root = char:FindFirstChild("HumanoidRootPart")
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not root then return end
+
+	if antiRubberbandConn then
+		antiRubberbandConn:Disconnect()
+		antiRubberbandConn = nil
+	end
+
+	local framesLeft = holdFrames or 8
+	antiRubberbandConn = RunService.Heartbeat:Connect(function()
+		framesLeft -= 1
+		local curChar = LocalPlayer.Character
+		local curRoot = curChar and curChar:FindFirstChild("HumanoidRootPart")
+		local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
+		if curChar and curRoot then
+			curRoot.AssemblyLinearVelocity = Vector3.zero
+			curRoot.AssemblyAngularVelocity = Vector3.zero
+			curChar:PivotTo(targetCFrame)
+			if curHum and curHum:GetState() == Enum.HumanoidStateType.FallingDown then
+				curHum:ChangeState(Enum.HumanoidStateType.Running)
+			end
+		end
+		if framesLeft <= 0 or isDestroyed then
+			if antiRubberbandConn then
+				antiRubberbandConn:Disconnect()
+				antiRubberbandConn = nil
+			end
+		end
+	end)
+
+	if hum and hum:GetState() == Enum.HumanoidStateType.FallingDown then
+		hum:ChangeState(Enum.HumanoidStateType.Running)
+	end
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+	char:PivotTo(targetCFrame)
+end
+
+-- ==================== COMBAT ====================
+local TargetDropHolder = Instance.new("Frame")
+TargetDropHolder.LayoutOrder = 1
+TargetDropHolder.Size = UDim2.new(1, 0, 0, 38)
+TargetDropHolder.BackgroundColor3 = Colors.Element
+TargetDropHolder.BackgroundTransparency = 0.18
+TargetDropHolder.ClipsDescendants = true
+TargetDropHolder.ZIndex = 17
+TargetDropHolder.Parent = CombatPage
+StyleCard(TargetDropHolder, 10)
+
+local TargetDropBtn = Instance.new("TextButton")
+TargetDropBtn.Size = UDim2.new(1, 0, 0, 38)
+TargetDropBtn.BackgroundTransparency = 1
+TargetDropBtn.Text = "  Выбрать игрока: " .. SelectedTargetName .. "  ▼"
+TargetDropBtn.TextColor3 = Colors.TextMain
+TargetDropBtn.Font = Enum.Font.GothamSemibold
+TargetDropBtn.TextSize = 12
+TargetDropBtn.TextXAlignment = Enum.TextXAlignment.Left
+TargetDropBtn.ZIndex = 18
+TargetDropBtn.Parent = TargetDropHolder
+
+local PlayersListScroll = Instance.new("ScrollingFrame")
+PlayersListScroll.Size = UDim2.new(1, -12, 0, 110)
+PlayersListScroll.Position = UDim2.new(0, 6, 0, 40)
+PlayersListScroll.BackgroundTransparency = 1
+PlayersListScroll.BorderSizePixel = 0
+PlayersListScroll.ScrollBarThickness = 2
+PlayersListScroll.ZIndex = 18
+PlayersListScroll.Parent = TargetDropHolder
+
+local PlrListLayout = Instance.new("UIListLayout")
+PlrListLayout.Padding = UDim.new(0, 4)
+PlrListLayout.Parent = PlayersListScroll
+
+local RebuildEspList
+
+local function RebuildPlayerDropdown()
+	for _, ch in ipairs(PlayersListScroll:GetChildren()) do
+		if ch:IsA("TextButton") then ch:Destroy() end
+	end
+	local count = 0
+	for _, plr in ipairs(Players:GetPlayers()) do
+		count += 1
+		local pBtn = Instance.new("TextButton")
+		pBtn.Size = UDim2.new(1, -6, 0, 26)
+		pBtn.BackgroundColor3 = (plr.Name == SelectedTargetName) and Colors.ElementHover or Colors.TopBar
+		pBtn.Text = "  " .. plr.Name
+		pBtn.TextColor3 = Colors.TextMain
+		pBtn.Font = Enum.Font.GothamMedium
+		pBtn.TextSize = 12
+		pBtn.TextXAlignment = Enum.TextXAlignment.Left
+		pBtn.ZIndex = 19
+		pBtn.Parent = PlayersListScroll
+		AddCorner(pBtn, 7)
+
+		pBtn.MouseButton1Click:Connect(function()
+			PlayUiSound(1.0)
+			SelectedTargetName = plr.Name
+			DropdownOpen = false
+			TargetDropBtn.Text = "  Выбрать игрока: " .. SelectedTargetName .. "  ▼"
+			TweenService:Create(TargetDropHolder, TweenInfo.new(0.2), {Size = UDim2.new(1, 0, 0, 38)}):Play()
+			RebuildPlayerDropdown()
+		end)
+	end
+	PlayersListScroll.CanvasSize = UDim2.new(0, 0, 0, count * 30)
+	if RebuildEspList then
+		RebuildEspList()
+	end
+end
+
+TargetDropBtn.MouseButton1Click:Connect(function()
+	PlayUiSound(1.0)
+	DropdownOpen = not DropdownOpen
+	TargetDropBtn.Text = "  Выбрать игрока: " .. SelectedTargetName .. (DropdownOpen and "  ▲" or "  ▼")
+	local targetH = DropdownOpen and 156 or 38
+	TweenService:Create(TargetDropHolder, TweenInfo.new(0.22, Enum.EasingStyle.Quad), {Size = UDim2.new(1, 0, 0, targetH)}):Play()
+end)
+
+Players.PlayerAdded:Connect(RebuildPlayerDropdown)
+Players.PlayerRemoving:Connect(RebuildPlayerDropdown)
+RebuildPlayerDropdown()
+
+local TpPlayerBtn = Instance.new("TextButton")
+TpPlayerBtn.LayoutOrder = 2
+TpPlayerBtn.Size = UDim2.new(1, 0, 0, 38)
+TpPlayerBtn.BackgroundColor3 = Colors.Element
+TpPlayerBtn.BackgroundTransparency = 0.18
+TpPlayerBtn.Text = "  ТП к игроку"
+TpPlayerBtn.TextColor3 = Colors.TextMain
+TpPlayerBtn.Font = Enum.Font.GothamSemibold
+TpPlayerBtn.TextSize = 12
+TpPlayerBtn.TextXAlignment = Enum.TextXAlignment.Left
+TpPlayerBtn.ZIndex = 17
+TpPlayerBtn.Parent = CombatPage
+StyleCard(TpPlayerBtn, 10)
+
+TpPlayerBtn.MouseButton1Click:Connect(function()
+	PlayUiSound(true)
+	local target = Players:FindFirstChild(SelectedTargetName)
+	if target and target.Character and LocalPlayer.Character then
+		SafeTeleportCFrame(target.Character:GetPivot() * CFrame.new(0, 0, 3), 10)
+	end
+end)
+
+local SpectateBtn = Instance.new("TextButton")
+SpectateBtn.LayoutOrder = 3
+SpectateBtn.Size = UDim2.new(1, 0, 0, 38)
+SpectateBtn.BackgroundColor3 = Colors.Element
+SpectateBtn.BackgroundTransparency = 0.18
+SpectateBtn.Text = "  Наблюдать: ВЫКЛ"
+SpectateBtn.TextColor3 = Colors.TextMain
+SpectateBtn.Font = Enum.Font.GothamSemibold
+SpectateBtn.TextSize = 12
+SpectateBtn.TextXAlignment = Enum.TextXAlignment.Left
+SpectateBtn.ZIndex = 17
+SpectateBtn.Parent = CombatPage
+StyleCard(SpectateBtn, 10)
+
+SpectateBtn.MouseButton1Click:Connect(function()
+	local cam = Workspace.CurrentCamera
+	if not isSpectating then
+		local target = Players:FindFirstChild(SelectedTargetName)
+		if target and target.Character and target.Character:FindFirstChildOfClass("Humanoid") then
+			cam.CameraSubject = target.Character:FindFirstChildOfClass("Humanoid")
+			isSpectating = true
+			PlayUiSound(true)
+			SpectateBtn.Text = "  Наблюдать: ВКЛ (" .. SelectedTargetName .. ")"
+			SpectateBtn.TextColor3 = Color3.fromRGB(130, 255, 150)
+		end
+	else
+		if LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid") then
+			cam.CameraSubject = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+		end
+		isSpectating = false
+		PlayUiSound(false)
+		SpectateBtn.Text = "  Наблюдать: ВЫКЛ"
+		SpectateBtn.TextColor3 = Colors.TextMain
+	end
+end)
+
+-- Моя скорость
+local MySpeedBox = Instance.new("Frame")
+MySpeedBox.LayoutOrder = 4
+MySpeedBox.Size = UDim2.new(1, 0, 0, 52)
+MySpeedBox.BackgroundColor3 = Colors.Element
+MySpeedBox.BackgroundTransparency = 0.18
+MySpeedBox.ZIndex = 17
+MySpeedBox.Parent = CombatPage
+StyleCard(MySpeedBox, 10)
+
+local MySpeedLbl = Instance.new("TextLabel")
+MySpeedLbl.Size = UDim2.new(1, -20, 0, 22)
+MySpeedLbl.Position = UDim2.new(0, 12, 0, 5)
+MySpeedLbl.BackgroundTransparency = 1
+MySpeedLbl.Text = "Моя скорость: 16"
+MySpeedLbl.TextColor3 = Colors.TextMain
+MySpeedLbl.Font = Enum.Font.GothamSemibold
+MySpeedLbl.TextSize = 12
+MySpeedLbl.TextXAlignment = Enum.TextXAlignment.Left
+MySpeedLbl.ZIndex = 18
+MySpeedLbl.Parent = MySpeedBox
+
+local MySpeedSliderBg = Instance.new("TextButton")
+MySpeedSliderBg.Size = UDim2.new(1, -24, 0, 8)
+MySpeedSliderBg.Position = UDim2.new(0, 12, 0, 34)
+MySpeedSliderBg.BackgroundColor3 = Colors.TopBar
+MySpeedSliderBg.Text = ""
+MySpeedSliderBg.AutoButtonColor = false
+MySpeedSliderBg.ZIndex = 18
+MySpeedSliderBg.Parent = MySpeedBox
+AddCorner(MySpeedSliderBg, 8)
+
+local MySpeedFill = Instance.new("Frame")
+MySpeedFill.Size = UDim2.new(0, 0, 1, 0)
+MySpeedFill.BackgroundColor3 = Colors.Accent
+MySpeedFill.BorderSizePixel = 0
+MySpeedFill.ZIndex = 19
+MySpeedFill.Parent = MySpeedSliderBg
+AddCorner(MySpeedFill, 8)
+
+local slidingMySpeed = false
+local function UpdateMySpeed(inputPosX)
+	local relX = math.clamp((inputPosX - MySpeedSliderBg.AbsolutePosition.X) / MySpeedSliderBg.AbsoluteSize.X, 0, 1)
+	MySpeedFill.Size = UDim2.new(relX, 0, 1, 0)
+	MyWalkSpeed = math.floor(16 + (150 - 16) * relX)
+	MySpeedLbl.Text = "Моя скорость: " .. MyWalkSpeed
+	PlaySliderSound(relX)
+end
+
+MySpeedSliderBg.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		slidingMySpeed = true
+		SetSliderFocusMode(MySpeedBox)
+		UpdateMySpeed(input.Position.X)
+	end
+end)
+
+-- Сила прыжка
+local MyJumpBox = Instance.new("Frame")
+MyJumpBox.LayoutOrder = 5
+MyJumpBox.Size = UDim2.new(1, 0, 0, 52)
+MyJumpBox.BackgroundColor3 = Colors.Element
+MyJumpBox.BackgroundTransparency = 0.18
+MyJumpBox.ZIndex = 17
+MyJumpBox.Parent = CombatPage
+StyleCard(MyJumpBox, 10)
+
+local MyJumpLbl = Instance.new("TextLabel")
+MyJumpLbl.Size = UDim2.new(1, -20, 0, 22)
+MyJumpLbl.Position = UDim2.new(0, 12, 0, 5)
+MyJumpLbl.BackgroundTransparency = 1
+MyJumpLbl.Text = "Сила прыжка: 50"
+MyJumpLbl.TextColor3 = Colors.TextMain
+MyJumpLbl.Font = Enum.Font.GothamSemibold
+MyJumpLbl.TextSize = 12
+MyJumpLbl.TextXAlignment = Enum.TextXAlignment.Left
+MyJumpLbl.ZIndex = 18
+MyJumpLbl.Parent = MyJumpBox
+
+local MyJumpSliderBg = Instance.new("TextButton")
+MyJumpSliderBg.Size = UDim2.new(1, -24, 0, 8)
+MyJumpSliderBg.Position = UDim2.new(0, 12, 0, 34)
+MyJumpSliderBg.BackgroundColor3 = Colors.TopBar
+MyJumpSliderBg.Text = ""
+MyJumpSliderBg.AutoButtonColor = false
+MyJumpSliderBg.ZIndex = 18
+MyJumpSliderBg.Parent = MyJumpBox
+AddCorner(MyJumpSliderBg, 8)
+
+local MyJumpFill = Instance.new("Frame")
+MyJumpFill.Size = UDim2.new(0, 0, 1, 0)
+MyJumpFill.BackgroundColor3 = Colors.Accent
+MyJumpFill.BorderSizePixel = 0
+MyJumpFill.ZIndex = 19
+MyJumpFill.Parent = MyJumpSliderBg
+AddCorner(MyJumpFill, 8)
+
+local slidingMyJump = false
+local function UpdateMyJump(inputPosX)
+	local relX = math.clamp((inputPosX - MyJumpSliderBg.AbsolutePosition.X) / MyJumpSliderBg.AbsoluteSize.X, 0, 1)
+	MyJumpFill.Size = UDim2.new(relX, 0, 1, 0)
+	MyJumpPower = math.floor(50 + (250 - 50) * relX)
+	MyJumpLbl.Text = "Сила прыжка: " .. MyJumpPower
+	PlaySliderSound(relX)
+end
+
+MyJumpSliderBg.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		slidingMyJump = true
+		SetSliderFocusMode(MyJumpBox)
+		UpdateMyJump(input.Position.X)
+	end
+end)
+
+-- Обзор камеры (FOV)
+local MyFovBox = Instance.new("Frame")
+MyFovBox.LayoutOrder = 5
+MyFovBox.Size = UDim2.new(1, 0, 0, 52)
+MyFovBox.BackgroundColor3 = Colors.Element
+MyFovBox.BackgroundTransparency = 0.18
+MyFovBox.ZIndex = 17
+MyFovBox.Parent = CombatPage
+StyleCard(MyFovBox, 10)
+
+local MyFovLbl = Instance.new("TextLabel")
+MyFovLbl.Size = UDim2.new(1, -20, 0, 22)
+MyFovLbl.Position = UDim2.new(0, 12, 0, 5)
+MyFovLbl.BackgroundTransparency = 1
+MyFovLbl.Text = "Обзор камеры (FOV): 70"
+MyFovLbl.TextColor3 = Colors.TextMain
+MyFovLbl.Font = Enum.Font.GothamSemibold
+MyFovLbl.TextSize = 12
+MyFovLbl.TextXAlignment = Enum.TextXAlignment.Left
+MyFovLbl.ZIndex = 18
+MyFovLbl.Parent = MyFovBox
+
+local MyFovSliderBg = Instance.new("TextButton")
+MyFovSliderBg.Size = UDim2.new(1, -24, 0, 8)
+MyFovSliderBg.Position = UDim2.new(0, 12, 0, 34)
+MyFovSliderBg.BackgroundColor3 = Colors.TopBar
+MyFovSliderBg.Text = ""
+MyFovSliderBg.AutoButtonColor = false
+MyFovSliderBg.ZIndex = 18
+MyFovSliderBg.Parent = MyFovBox
+AddCorner(MyFovSliderBg, 8)
+
+local MyFovFill = Instance.new("Frame")
+MyFovFill.Size = UDim2.new((70 - 30) / (120 - 30), 0, 1, 0)
+MyFovFill.BackgroundColor3 = Colors.Accent
+MyFovFill.BorderSizePixel = 0
+MyFovFill.ZIndex = 19
+MyFovFill.Parent = MyFovSliderBg
+AddCorner(MyFovFill, 8)
+
+local slidingMyFov = false
+local function UpdateMyFov(inputPosX)
+	local relX = math.clamp((inputPosX - MyFovSliderBg.AbsolutePosition.X) / MyFovSliderBg.AbsoluteSize.X, 0, 1)
+	MyFovFill.Size = UDim2.new(relX, 0, 1, 0)
+	MyFovValue = math.floor(30 + (120 - 30) * relX)
+	MyFovLbl.Text = "Обзор камеры (FOV): " .. MyFovValue
+	if Workspace.CurrentCamera then
+		Workspace.CurrentCamera.FieldOfView = MyFovValue
+	end
+	PlaySliderSound(relX)
+end
+
+MyFovSliderBg.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		slidingMyFov = true
+		SetSliderFocusMode(MyFovBox)
+		UpdateMyFov(input.Position.X)
+	end
+end)
+
+-- Притягивание и Кнокбек
+local isSpinningInTorso = false
+local torsoSpinConn = nil
+local torsoBodyAng = nil
+local savedTorsoParts = {}
+local KnockbackUseTeleport = true
+
+local function RestoreTorsoParts()
+	for part, props in pairs(savedTorsoParts) do
+		if part and part.Parent then
+			pcall(function()
+				part.CanCollide = props.CanCollide
+				part.Massless = props.Massless
+			end)
+		end
+	end
+	savedTorsoParts = {}
+end
+
+local function PrepareTorsoParts(char)
+	savedTorsoParts = {}
+	for _, desc in ipairs(char:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			savedTorsoParts[desc] = {
+				CanCollide = desc.CanCollide,
+				Massless = desc.Massless
+			}
+			pcall(function()
+				desc.CanCollide = true
+				desc.Massless = false
+			end)
+		end
+	end
+end
+
+local function StopTorsoSpin()
+	isSpinningInTorso = false
+	if torsoSpinConn then
+		torsoSpinConn:Disconnect()
+		torsoSpinConn = nil
+	end
+	if torsoBodyAng then
+		torsoBodyAng:Destroy()
+		torsoBodyAng = nil
+	end
+	if LocalPlayer.Character then
+		local root = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+		local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+		if root then
+			root.AssemblyAngularVelocity = Vector3.zero
+			root.AssemblyLinearVelocity = Vector3.zero
+		end
+		if hum then
+			hum.AutoRotate = true
+			hum.PlatformStand = false
+		end
+		RestoreTorsoParts()
+	end
+end
+
+local function GetTargetTorsoPart(plr)
+	if not plr or not plr.Character then return nil end
+	return plr.Character:FindFirstChild("Torso")
+		or plr.Character:FindFirstChild("UpperTorso")
+		or plr.Character:FindFirstChild("HumanoidRootPart")
+end
+
+local function RunTorsoSpin(btn, defaultText, activeText)
+	if isSpinningInTorso then return end
+	local target = Players:FindFirstChild(SelectedTargetName)
+	if not target or target == LocalPlayer or not target.Character or not LocalPlayer.Character then return end
+
+	local myChar = LocalPlayer.Character
+	local myRoot = myChar:FindFirstChild("HumanoidRootPart")
+	local myHum = myChar:FindFirstChildOfClass("Humanoid")
+	local targetTorso = GetTargetTorsoPart(target)
+
+	if not (myRoot and myHum and targetTorso) then return end
+
+	PlayUiSound(true)
+	isSpinningInTorso = true
+	if btn then
+		btn.Text = activeText
+		btn.TextColor3 = Color3.fromRGB(130, 255, 150)
+	end
+
+	local originCFrame = myRoot.CFrame
+	myHum.AutoRotate = false
+	myHum.PlatformStand = true
+	PrepareTorsoParts(myChar)
+
+	myChar:PivotTo(CFrame.new(targetTorso.Position))
+
+	torsoBodyAng = Instance.new("BodyAngularVelocity")
+	torsoBodyAng.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+	torsoBodyAng.AngularVelocity = Vector3.new(0, 99999, 0)
+	torsoBodyAng.P = math.huge
+	torsoBodyAng.Parent = myRoot
+
+	local startTick = tick()
+	local farOffset = Vector3.new(0, -1400, 0)
+	local spinDuration = 0.85
+
+	torsoSpinConn = RunService.Heartbeat:Connect(function()
+		if not isSpinningInTorso or not myRoot.Parent then return end
+		local tPart = GetTargetTorsoPart(target)
+		if not tPart then return end
+
+		local elapsed = tick() - startTick
+		local progress = math.clamp(elapsed / spinDuration, 0, 1)
+		local outDir = (tPart.Position - originCFrame.Position)
+		if outDir.Magnitude < 0.1 then
+			outDir = Vector3.new(1, 0, 0)
+		else
+			outDir = Vector3.new(outDir.X, 0, outDir.Z).Unit
+		end
+
+		local carryPos = tPart.Position + (outDir * 2600 + farOffset) * progress
+		myChar:PivotTo(CFrame.new(carryPos) * CFrame.Angles(0, elapsed * 90, 0))
+		myRoot.AssemblyAngularVelocity = Vector3.new(0, 99999, 0)
+		myRoot.AssemblyLinearVelocity = outDir * 950 + Vector3.new(0, -450, 0)
+	end)
+
+	while tick() - startTick < spinDuration and isSpinningInTorso do
+		RunService.Heartbeat:Wait()
+	end
+
+	if torsoSpinConn then torsoSpinConn:Disconnect(); torsoSpinConn = nil end
+	if torsoBodyAng then torsoBodyAng:Destroy(); torsoBodyAng = nil end
+
+	if myChar and myChar.Parent then
+		myRoot.AssemblyAngularVelocity = Vector3.zero
+		myRoot.AssemblyLinearVelocity = Vector3.zero
+		myChar:PivotTo(originCFrame)
+	end
+
+	StopTorsoSpin()
+	PlayUiSound(false)
+	if btn then
+		btn.Text = defaultText
+		btn.TextColor3 = Colors.TextMain
+	end
+end
+
+local PullPlayerBtn = Instance.new("TextButton")
+PullPlayerBtn.LayoutOrder = 7
+PullPlayerBtn.Size = UDim2.new(1, 0, 0, 38)
+PullPlayerBtn.BackgroundColor3 = Colors.Element
+PullPlayerBtn.BackgroundTransparency = 0.18
+PullPlayerBtn.Text = "  Притянуть игрока к себе"
+PullPlayerBtn.TextColor3 = Colors.TextMain
+PullPlayerBtn.Font = Enum.Font.GothamSemibold
+PullPlayerBtn.TextSize = 12
+PullPlayerBtn.TextXAlignment = Enum.TextXAlignment.Left
+PullPlayerBtn.ZIndex = 17
+PullPlayerBtn.Parent = CombatPage
+StyleCard(PullPlayerBtn, 10)
+
+PullPlayerBtn.MouseButton1Click:Connect(function()
+	RunTorsoSpin(PullPlayerBtn, "  Притянуть игрока к себе", "  Кручение в торсе...")
+end)
+
+local KbModeBtn = Instance.new("TextButton")
+KbModeBtn.LayoutOrder = 8
+KbModeBtn.Size = UDim2.new(1, 0, 0, 38)
+KbModeBtn.BackgroundColor3 = Colors.Element
+KbModeBtn.BackgroundTransparency = 0.18
+KbModeBtn.Text = "  Режим кнокбека: Телепорт (Резкий)"
+KbModeBtn.TextColor3 = Color3.fromRGB(255, 195, 110)
+KbModeBtn.Font = Enum.Font.GothamSemibold
+KbModeBtn.TextSize = 12
+KbModeBtn.TextXAlignment = Enum.TextXAlignment.Left
+KbModeBtn.ZIndex = 17
+KbModeBtn.Parent = CombatPage
+StyleCard(KbModeBtn, 10)
+
+KbModeBtn.MouseButton1Click:Connect(function()
+	KnockbackUseTeleport = not KnockbackUseTeleport
+	PlayUiSound(KnockbackUseTeleport)
+	if KnockbackUseTeleport then
+		KbModeBtn.Text = "  Режим кнокбека: Телепорт (Резкий)"
+		KbModeBtn.TextColor3 = Color3.fromRGB(255, 195, 110)
+	else
+		KbModeBtn.Text = "  Режим кнокбека: Мгновенный улет + ТП назад"
+		KbModeBtn.TextColor3 = Colors.TextMain
+	end
+end)
+
+local KnockbackBtn = Instance.new("TextButton")
+KnockbackBtn.LayoutOrder = 9
+KnockbackBtn.Size = UDim2.new(1, 0, 0, 38)
+KnockbackBtn.BackgroundColor3 = Colors.Element
+KnockbackBtn.BackgroundTransparency = 0.18
+KnockbackBtn.Text = "  Кнокбек (Оттолкнуть игрока)"
+KnockbackBtn.TextColor3 = Colors.TextMain
+KnockbackBtn.Font = Enum.Font.GothamSemibold
+KnockbackBtn.TextSize = 12
+KnockbackBtn.TextXAlignment = Enum.TextXAlignment.Left
+KnockbackBtn.ZIndex = 17
+KnockbackBtn.Parent = CombatPage
+StyleCard(KnockbackBtn, 10)
+
+KnockbackBtn.MouseButton1Click:Connect(function()
+	RunTorsoSpin(KnockbackBtn, "  Кнокбек (Оттолкнуть игрока)", "  Улет за карту + ТП назад...")
+end)
+
+-- ==================== FARM: БЕЗОПАСНЫЙ ПОЛЁТ + NOCLIP (STEAL A BRAINROT) ====================
+local isFlying = false
+local flySpeed = 42
+local flyConn = nil
+local flyVelObj = nil
+local FlyFillRef = nil
+
+local isNoclip = false
+local noclipConn = nil
+local savedNoclipCollide = {}
+
+local function RestoreNoclipParts()
+	for part, canCollide in pairs(savedNoclipCollide) do
+		if part and part.Parent then
+			pcall(function()
+				part.CanCollide = canCollide
+			end)
+		end
+	end
+	savedNoclipCollide = {}
+end
+
+local function ApplyNoclipStep()
+	local char = LocalPlayer.Character
+	if not char then return end
+	for _, desc in ipairs(char:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			if savedNoclipCollide[desc] == nil then
+				savedNoclipCollide[desc] = desc.CanCollide
+			end
+			if desc.CanCollide then
+				desc.CanCollide = false
+			end
+		end
+	end
+end
+
+local function StopNoclip()
+	isNoclip = false
+	if noclipConn then
+		noclipConn:Disconnect()
+		noclipConn = nil
+	end
+	RestoreNoclipParts()
+end
+
+local function StartNoclip()
+	StopNoclip()
+	isNoclip = true
+	ApplyNoclipStep()
+	noclipConn = RunService.Stepped:Connect(function()
+		if not isNoclip or isDestroyed then return end
+		ApplyNoclipStep()
+	end)
+end
+
+local function ClearFlyForces()
+	if flyVelObj then
+		flyVelObj:Destroy()
+		flyVelObj = nil
+	end
+end
+
+local function StopFly()
+	isFlying = false
+	if flyConn then
+		flyConn:Disconnect()
+		flyConn = nil
+	end
+	ClearFlyForces()
+	if LocalPlayer.Character then
+		local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+		local root = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+		if hum then
+			hum.PlatformStand = false
+			if hum:GetState() ~= Enum.HumanoidStateType.Dead then
+				hum:ChangeState(Enum.HumanoidStateType.Running)
+			end
+		end
+		if root then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+		end
+	end
+end
+
+local function EnsureFlyVelocity(root)
+	if flyVelObj and flyVelObj.Parent == root then
+		return flyVelObj
+	end
+	ClearFlyForces()
+	local bv = Instance.new("BodyVelocity")
+	bv.Name = "SafeBrainrotFlyVel"
+	bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+	bv.P = 1250
+	bv.Velocity = Vector3.zero
+	bv.Parent = root
+	flyVelObj = bv
+	return bv
+end
+
+local function StartFly()
+	StopFly()
+	local char = LocalPlayer.Character
+	if not char then return end
+	local root = char:FindFirstChild("HumanoidRootPart")
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not (root and hum) then return end
+
+	isFlying = true
+	hum.PlatformStand = false
+	EnsureFlyVelocity(root)
+
+	flyConn = RunService.Heartbeat:Connect(function()
+		if not isFlying then return end
+		local curChar = LocalPlayer.Character
+		local curRoot = curChar and curChar:FindFirstChild("HumanoidRootPart")
+		local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
+		if not (curRoot and curHum) then
+			ClearFlyForces()
+			return
+		end
+
+		if curHum:GetState() == Enum.HumanoidStateType.FallingDown or curHum:GetState() == Enum.HumanoidStateType.Ragdoll then
+			curHum:ChangeState(Enum.HumanoidStateType.Running)
+		end
+		curHum.PlatformStand = false
+
+		local bv = EnsureFlyVelocity(curRoot)
+		local cam = Workspace.CurrentCamera
+		local moveDir = Vector3.zero
+
+		if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveDir += cam.CFrame.LookVector end
+		if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveDir -= cam.CFrame.LookVector end
+		if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveDir += cam.CFrame.RightVector end
+		if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveDir -= cam.CFrame.RightVector end
+		if UserInputService:IsKeyDown(Enum.KeyCode.Space) then moveDir += Vector3.new(0, 1, 0) end
+		if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then moveDir -= Vector3.new(0, 1, 0) end
+
+		if moveDir.Magnitude > 0 then
+			bv.Velocity = moveDir.Unit * flySpeed
+		else
+			bv.Velocity = Vector3.new(0, 0.25, 0)
+		end
+	end)
+end
+
+local FlyToggleBtn = Instance.new("TextButton")
+FlyToggleBtn.LayoutOrder = 1
+FlyToggleBtn.Size = UDim2.new(1, 0, 0, 38)
+FlyToggleBtn.BackgroundColor3 = Colors.Element
+FlyToggleBtn.BackgroundTransparency = 0.18
+FlyToggleBtn.Text = "  Полет: ВЫКЛ"
+FlyToggleBtn.TextColor3 = Colors.TextMain
+FlyToggleBtn.Font = Enum.Font.GothamSemibold
+FlyToggleBtn.TextSize = 12
+FlyToggleBtn.TextXAlignment = Enum.TextXAlignment.Left
+FlyToggleBtn.ZIndex = 17
+FlyToggleBtn.Parent = FarmPage
+StyleCard(FlyToggleBtn, 10)
+
+FlyToggleBtn.MouseButton1Click:Connect(function()
+	if not isFlying then
+		StartFly()
+		PlayUiSound(true)
+		FlyToggleBtn.Text = "  Полет: ВКЛ"
+		FlyToggleBtn.TextColor3 = Color3.fromRGB(130, 255, 150)
+	else
+		StopFly()
+		PlayUiSound(false)
+		FlyToggleBtn.Text = "  Полет: ВЫКЛ"
+		FlyToggleBtn.TextColor3 = Colors.TextMain
+	end
+end)
+
+local NoclipToggleBtn = Instance.new("TextButton")
+NoclipToggleBtn.LayoutOrder = 2
+NoclipToggleBtn.Size = UDim2.new(1, 0, 0, 38)
+NoclipToggleBtn.BackgroundColor3 = Colors.Element
+NoclipToggleBtn.BackgroundTransparency = 0.18
+NoclipToggleBtn.Text = "  Noclip: ВЫКЛ"
+NoclipToggleBtn.TextColor3 = Colors.TextMain
+NoclipToggleBtn.Font = Enum.Font.GothamSemibold
+NoclipToggleBtn.TextSize = 12
+NoclipToggleBtn.TextXAlignment = Enum.TextXAlignment.Left
+NoclipToggleBtn.ZIndex = 17
+NoclipToggleBtn.Parent = FarmPage
+StyleCard(NoclipToggleBtn, 10)
+
+NoclipToggleBtn.MouseButton1Click:Connect(function()
+	if not isNoclip then
+		StartNoclip()
+		PlayUiSound(true)
+		NoclipToggleBtn.Text = "  Noclip: ВКЛ"
+		NoclipToggleBtn.TextColor3 = Color3.fromRGB(130, 255, 150)
+	else
+		StopNoclip()
+		PlayUiSound(false)
+		NoclipToggleBtn.Text = "  Noclip: ВЫКЛ"
+		NoclipToggleBtn.TextColor3 = Colors.TextMain
+	end
+end)
+
+local FlySpeedBox = Instance.new("Frame")
+FlySpeedBox.LayoutOrder = 3
+FlySpeedBox.Size = UDim2.new(1, 0, 0, 52)
+FlySpeedBox.BackgroundColor3 = Colors.Element
+FlySpeedBox.BackgroundTransparency = 0.18
+FlySpeedBox.ZIndex = 17
+FlySpeedBox.Parent = FarmPage
+StyleCard(FlySpeedBox, 10)
+
+local FlySpeedLbl = Instance.new("TextLabel")
+FlySpeedLbl.Size = UDim2.new(1, -20, 0, 22)
+FlySpeedLbl.Position = UDim2.new(0, 12, 0, 5)
+FlySpeedLbl.BackgroundTransparency = 1
+FlySpeedLbl.Text = "Скорость полета: 42"
+FlySpeedLbl.TextColor3 = Colors.TextMain
+FlySpeedLbl.Font = Enum.Font.GothamSemibold
+FlySpeedLbl.TextSize = 12
+FlySpeedLbl.TextXAlignment = Enum.TextXAlignment.Left
+FlySpeedLbl.ZIndex = 18
+FlySpeedLbl.Parent = FlySpeedBox
+
+local FlySliderBg = Instance.new("TextButton")
+FlySliderBg.Size = UDim2.new(1, -24, 0, 8)
+FlySliderBg.Position = UDim2.new(0, 12, 0, 34)
+FlySliderBg.BackgroundColor3 = Colors.TopBar
+FlySliderBg.Text = ""
+FlySliderBg.AutoButtonColor = false
+FlySliderBg.ZIndex = 18
+FlySliderBg.Parent = FlySpeedBox
+AddCorner(FlySliderBg, 8)
+
+local FlySpeedFill = Instance.new("Frame")
+FlySpeedFill.Size = UDim2.new(0.12, 0, 1, 0)
+FlySpeedFill.BackgroundColor3 = Colors.Accent
+FlySpeedFill.BorderSizePixel = 0
+FlySpeedFill.ZIndex = 19
+FlySpeedFill.Parent = FlySliderBg
+FlyFillRef = FlySpeedFill
+AddCorner(FlySpeedFill, 8)
+
+local slidingFlySpeed = false
+local function UpdateFlySpeed(inputPosX)
+	local relX = math.clamp((inputPosX - FlySliderBg.AbsolutePosition.X) / FlySliderBg.AbsoluteSize.X, 0, 1)
+	FlySpeedFill.Size = UDim2.new(relX, 0, 1, 0)
+	flySpeed = math.floor(15 + (140 - 15) * relX)
+	FlySpeedLbl.Text = "Скорость полета: " .. flySpeed
+	PlaySliderSound(relX)
+end
+
+FlySliderBg.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		slidingFlySpeed = true
+		SetSliderFocusMode(FlySpeedBox)
+		UpdateFlySpeed(input.Position.X)
+	end
+end)
+
+-- ==================== TELEPORT: 5 СЛОТОВ ПОЗИЦИЙ + ЦИКЛ 0.2с ====================
+local SavedPositions = {nil, nil, nil, nil, nil}
+local SelectedPosSlot = 1
+local BoundTeleportKey = nil
+local isBindingKey = false
+local isRunningTpSequence = false
+local SlotButtons = {}
+
+local SlotSelectorBox = Instance.new("Frame")
+SlotSelectorBox.LayoutOrder = 1
+SlotSelectorBox.Size = UDim2.new(1, 0, 0, 78)
+SlotSelectorBox.BackgroundColor3 = Colors.Element
+SlotSelectorBox.BackgroundTransparency = 0.18
+SlotSelectorBox.ZIndex = 17
+SlotSelectorBox.Parent = TeleportPage
+StyleCard(SlotSelectorBox, 10)
+
+local SlotTitleLbl = Instance.new("TextLabel")
+SlotTitleLbl.Size = UDim2.new(1, -20, 0, 22)
+SlotTitleLbl.Position = UDim2.new(0, 12, 0, 5)
+SlotTitleLbl.BackgroundTransparency = 1
+SlotTitleLbl.Text = "Точка 1: Пусто"
+SlotTitleLbl.TextColor3 = Colors.TextMain
+SlotTitleLbl.Font = Enum.Font.GothamSemibold
+SlotTitleLbl.TextSize = 12
+SlotTitleLbl.TextXAlignment = Enum.TextXAlignment.Left
+SlotTitleLbl.ZIndex = 18
+SlotTitleLbl.Parent = SlotSelectorBox
+
+local SavePosBtn = Instance.new("TextButton")
+SavePosBtn.LayoutOrder = 2
+SavePosBtn.Size = UDim2.new(1, 0, 0, 38)
+SavePosBtn.BackgroundColor3 = Colors.Element
+SavePosBtn.BackgroundTransparency = 0.18
+SavePosBtn.Text = "  Сохранить позицию в точку 1"
+SavePosBtn.TextColor3 = Colors.TextMain
+SavePosBtn.Font = Enum.Font.GothamSemibold
+SavePosBtn.TextSize = 12
+SavePosBtn.TextXAlignment = Enum.TextXAlignment.Left
+SavePosBtn.ZIndex = 17
+SavePosBtn.Parent = TeleportPage
+StyleCard(SavePosBtn, 10)
+
+local ClearPosBtn = Instance.new("TextButton")
+ClearPosBtn.LayoutOrder = 3
+ClearPosBtn.Size = UDim2.new(1, 0, 0, 38)
+ClearPosBtn.BackgroundColor3 = Colors.Element
+ClearPosBtn.BackgroundTransparency = 0.18
+ClearPosBtn.Text = "  Очистить точку 1"
+ClearPosBtn.TextColor3 = Colors.TextDim
+ClearPosBtn.Font = Enum.Font.GothamSemibold
+ClearPosBtn.TextSize = 12
+ClearPosBtn.TextXAlignment = Enum.TextXAlignment.Left
+ClearPosBtn.ZIndex = 17
+ClearPosBtn.Parent = TeleportPage
+StyleCard(ClearPosBtn, 10)
+
+local BindTpKeyBtn = Instance.new("TextButton")
+BindTpKeyBtn.LayoutOrder = 4
+BindTpKeyBtn.Size = UDim2.new(1, 0, 0, 38)
+BindTpKeyBtn.BackgroundColor3 = Colors.Element
+BindTpKeyBtn.BackgroundTransparency = 0.18
+BindTpKeyBtn.Text = "  Бинд клавиши (ТП 1→5 по 0.2с): Нет"
+BindTpKeyBtn.TextColor3 = Colors.TextMain
+BindTpKeyBtn.Font = Enum.Font.GothamSemibold
+BindTpKeyBtn.TextSize = 12
+BindTpKeyBtn.TextXAlignment = Enum.TextXAlignment.Left
+BindTpKeyBtn.ZIndex = 17
+BindTpKeyBtn.Parent = TeleportPage
+StyleCard(BindTpKeyBtn, 10)
+
+local RunSequenceBtn = Instance.new("TextButton")
+RunSequenceBtn.LayoutOrder = 5
+RunSequenceBtn.Size = UDim2.new(1, 0, 0, 38)
+RunSequenceBtn.BackgroundColor3 = Colors.Element
+RunSequenceBtn.BackgroundTransparency = 0.18
+RunSequenceBtn.Text = "  Запустить ТП по точкам (1 → 5, кд 0.2с)"
+RunSequenceBtn.TextColor3 = Colors.TextMain
+RunSequenceBtn.Font = Enum.Font.GothamSemibold
+RunSequenceBtn.TextSize = 12
+RunSequenceBtn.TextXAlignment = Enum.TextXAlignment.Left
+RunSequenceBtn.ZIndex = 17
+RunSequenceBtn.Parent = TeleportPage
+StyleCard(RunSequenceBtn, 10)
+
+local function RefreshSlotUI()
+	for i = 1, 5 do
+		local btn = SlotButtons[i]
+		if btn then
+			local hasPos = SavedPositions[i] ~= nil
+			local isSel = (i == SelectedPosSlot)
+			btn.BackgroundColor3 = isSel and Colors.ElementHover or Colors.TopBar
+			btn.TextColor3 = hasPos and Color3.fromRGB(130, 255, 150) or (isSel and Colors.Accent or Colors.TextDim)
+			btn.Text = tostring(i)
+		end
+	end
+
+	local curCf = SavedPositions[SelectedPosSlot]
+	if curCf then
+		local p = curCf.Position
+		SlotTitleLbl.Text = string.format("Точка %d: %.0f, %.0f, %.0f", SelectedPosSlot, p.X, p.Y, p.Z)
+		SlotTitleLbl.TextColor3 = Color3.fromRGB(130, 255, 150)
+	else
+		SlotTitleLbl.Text = string.format("Точка %d: Пусто", SelectedPosSlot)
+		SlotTitleLbl.TextColor3 = Colors.TextMain
+	end
+
+	SavePosBtn.Text = "  Сохранить позицию в точку " .. SelectedPosSlot
+	ClearPosBtn.Text = "  Очистить точку " .. SelectedPosSlot
+end
+
+for idx = 1, 5 do
+	local SBtn = Instance.new("TextButton")
+	SBtn.Size = UDim2.new(0.182, 0, 0, 32)
+	SBtn.Position = UDim2.new(0.018 + (idx - 1) * 0.194, 0, 0, 34)
+	SBtn.BackgroundColor3 = Colors.TopBar
+	SBtn.Text = tostring(idx)
+	SBtn.TextColor3 = Colors.TextDim
+	SBtn.Font = Enum.Font.GothamBold
+	SBtn.TextSize = 12
+	SBtn.ZIndex = 19
+	SBtn.Parent = SlotSelectorBox
+	AddCorner(SBtn, 8)
+	SlotButtons[idx] = SBtn
+
+	SBtn.MouseButton1Click:Connect(function()
+		PlayUiSound(1.0)
+		SelectedPosSlot = idx
+		RefreshSlotUI()
+	end)
+end
+
+RefreshSlotUI()
+
+SavePosBtn.MouseButton1Click:Connect(function()
+	local char = LocalPlayer.Character
+	if char then
+		SavedPositions[SelectedPosSlot] = char:GetPivot()
+		PlayUiSound(true)
+		RefreshSlotUI()
+	end
+end)
+
+ClearPosBtn.MouseButton1Click:Connect(function()
+	SavedPositions[SelectedPosSlot] = nil
+	PlayUiSound(false)
+	RefreshSlotUI()
+end)
+
+BindTpKeyBtn.MouseButton1Click:Connect(function()
+	PlayUiSound(1.0)
+	isBindingKey = true
+	BindTpKeyBtn.Text = "  Нажми любую клавишу..."
+	BindTpKeyBtn.TextColor3 = Color3.fromRGB(255, 205, 95)
+end)
+
+local function RunTeleportSequence()
+	if isRunningTpSequence then
+		isRunningTpSequence = false
+		PlayUiSound(false)
+		RunSequenceBtn.Text = "  Запустить ТП по точкам (1 → 5, кд 0.2с)"
+		RunSequenceBtn.TextColor3 = Colors.TextMain
+		return
+	end
+
+	local hasAny = false
+	for i = 1, 5 do
+		if SavedPositions[i] then
+			hasAny = true
+			break
+		end
+	end
+	if not hasAny then return end
+
+	isRunningTpSequence = true
+	PlayUiSound(true)
+	task.spawn(function()
+		for i = 1, 5 do
+			if not isRunningTpSequence or isDestroyed then break end
+			local targetCf = SavedPositions[i]
+			if targetCf then
+				RunSequenceBtn.Text = "  ТП по точкам: Шаг " .. i .. " / 5..."
+				RunSequenceBtn.TextColor3 = Color3.fromRGB(130, 255, 150)
+				SafeTeleportCFrame(targetCf, 4)
+				task.wait(0.2)
+			end
+		end
+		isRunningTpSequence = false
+		if not isDestroyed and RunSequenceBtn then
+			RunSequenceBtn.Text = "  Запустить ТП по точкам (1 → 5, кд 0.2с)"
+			RunSequenceBtn.TextColor3 = Colors.TextMain
+		end
+	end)
+end
+
+RunSequenceBtn.MouseButton1Click:Connect(function()
+	RunTeleportSequence()
+end)
+
+-- ==================== UTILITS: ESP + НЕЙМ-ТЕГИ + СТРЕЛОЧКИ ====================
+local EspEnabled = false
+local EspFilterMode = "All"
+local CustomPlayerEspColor = {}
+local EspHighlights = {}
+
+local NameTagsEnabled = false
+local NameTagBillboards = {}
+
+local ArrowsEnabled = false
+local ArrowDistance = 120
+local ArrowSize = 18
+local ArrowColor = Color3.fromRGB(255, 65, 75)
+local PlayerArrowFrames = {}
+
+local function IsTeammate(plr)
+	if plr == LocalPlayer then return false end
+	if LocalPlayer.Team and plr.Team then
+		return LocalPlayer.Team == plr.Team
+	end
+	return false
+end
+
+local function ClearAllEsp()
+	for plr, hl in pairs(EspHighlights) do
+		if hl and hl.Parent then hl:Destroy() end
+		EspHighlights[plr] = nil
+	end
+end
+
+local function ClearAllNameTags()
+	for plr, bb in pairs(NameTagBillboards) do
+		if bb and bb.Parent then bb:Destroy() end
+		NameTagBillboards[plr] = nil
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+			if hum then
+				hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
+			end
+		end
+	end
+end
+
+local function ClearAllArrows()
+	for plr, fr in pairs(PlayerArrowFrames) do
+		if fr and fr.Parent then fr:Destroy() end
+		PlayerArrowFrames[plr] = nil
+	end
+end
+
+local function UpdateEspAndTags()
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			local teamMate = IsTeammate(plr)
+			local allowedByFilter =
+				(EspFilterMode == "All")
+				or (EspFilterMode == "Enemies" and not teamMate)
+				or (EspFilterMode == "Teammates" and teamMate)
+
+			local customTag = CustomPlayerEspColor[plr.Name]
+			local tagColor
+			if customTag == "Green" then
+				tagColor = Color3.fromRGB(65, 255, 115)
+			elseif customTag == "Red" then
+				tagColor = Color3.fromRGB(255, 65, 75)
+			elseif teamMate then
+				tagColor = Color3.fromRGB(65, 255, 115)
+			else
+				tagColor = Color3.fromRGB(255, 65, 75)
+			end
+
+			if EspEnabled and (allowedByFilter or customTag) then
+				local hl = EspHighlights[plr]
+				if not hl or hl.Parent ~= plr.Character then
+					if hl then hl:Destroy() end
+					hl = Instance.new("Highlight")
+					hl.Name = "StudioEspHighlight"
+					hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+					hl.FillTransparency = 0.45
+					hl.OutlineTransparency = 0
+					hl.Parent = plr.Character
+					EspHighlights[plr] = hl
+				end
+				hl.FillColor = tagColor
+				hl.OutlineColor = tagColor
+			elseif EspHighlights[plr] then
+				EspHighlights[plr]:Destroy()
+				EspHighlights[plr] = nil
+			end
+
+			local head = plr.Character:FindFirstChild("Head")
+			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+			if NameTagsEnabled and head then
+				if hum then
+					hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+				end
+				local bb = NameTagBillboards[plr]
+				if not bb or bb.Parent ~= head then
+					if bb then bb:Destroy() end
+					bb = Instance.new("BillboardGui")
+					bb.Name = "StudioNameTag"
+					bb.Adornee = head
+					bb.Size = UDim2.new(0, 190, 0, 40)
+					bb.StudsOffset = Vector3.new(0, 2.6, 0)
+					bb.AlwaysOnTop = true
+					bb.Parent = head
+
+					local pill = Instance.new("Frame")
+					pill.Name = "Pill"
+					pill.Size = UDim2.new(1, 0, 1, 0)
+					pill.BackgroundColor3 = Color3.fromRGB(8, 8, 12)
+					pill.BackgroundTransparency = 0.12
+					pill.BorderSizePixel = 0
+					pill.Parent = bb
+
+					local pillCorner = Instance.new("UICorner")
+					pillCorner.CornerRadius = UDim.new(1, 0)
+					pillCorner.Parent = pill
+
+					local pillStroke = Instance.new("UIStroke")
+					pillStroke.Name = "PillStroke"
+					pillStroke.Thickness = 1.6
+					pillStroke.Color = tagColor
+					pillStroke.Parent = pill
+
+					local nameLbl = Instance.new("TextLabel")
+					nameLbl.Name = "NameLbl"
+					nameLbl.Size = UDim2.new(1, -16, 1, 0)
+					nameLbl.Position = UDim2.new(0, 8, 0, 0)
+					nameLbl.BackgroundTransparency = 1
+					nameLbl.Text = plr.DisplayName ~= "" and plr.DisplayName or plr.Name
+					nameLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+					nameLbl.Font = Enum.Font.GothamBold
+					nameLbl.TextSize = 16
+					nameLbl.TextScaled = false
+					nameLbl.Parent = pill
+
+					NameTagBillboards[plr] = bb
+				else
+					local pill = bb:FindFirstChild("Pill")
+					if pill then
+						local st = pill:FindFirstChild("PillStroke")
+						if st then st.Color = tagColor end
+					end
+				end
+			else
+				if hum then
+					hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
+				end
+				if NameTagBillboards[plr] then
+					NameTagBillboards[plr]:Destroy()
+					NameTagBillboards[plr] = nil
+				end
+			end
+		else
+			if EspHighlights[plr] then EspHighlights[plr]:Destroy(); EspHighlights[plr] = nil end
+			if NameTagBillboards[plr] then NameTagBillboards[plr]:Destroy(); NameTagBillboards[plr] = nil end
+		end
+	end
+end
+
+local function UpdateArrowsRender()
+	if not ArrowsEnabled then
+		ClearAllArrows()
+		return
+	end
+
+	local cam = Workspace.CurrentCamera
+	if not cam then return end
+	local vp = cam.ViewportSize
+	local center = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+
+	local activePlrs = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			local root = plr.Character:FindFirstChild("HumanoidRootPart")
+			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+			if root and hum and hum.Health > 0 then
+				activePlrs[plr] = true
+				local arrow = PlayerArrowFrames[plr]
+				if not arrow or not arrow.Parent then
+					arrow = Instance.new("Frame")
+					arrow.Name = "PlayerArrow"
+					arrow.AnchorPoint = Vector2.new(0.5, 0.5)
+					arrow.BackgroundColor3 = ArrowColor
+					arrow.BorderSizePixel = 0
+					arrow.ZIndex = 2
+					arrow.Parent = ArrowsOverlay
+					AddCorner(arrow, 99)
+
+					local tip = Instance.new("TextLabel")
+					tip.Name = "Tip"
+					tip.Size = UDim2.new(1, 0, 1, 0)
+					tip.BackgroundTransparency = 1
+					tip.Text = "▲"
+					tip.TextColor3 = Color3.fromRGB(10, 10, 14)
+					tip.Font = Enum.Font.GothamBold
+					tip.TextScaled = true
+					tip.Parent = arrow
+
+					local st = AddStroke(arrow, Color3.fromRGB(10, 10, 14), 1.5, 0.1)
+					st.Name = "ArrowStroke"
+
+					PlayerArrowFrames[plr] = arrow
+				end
+
+				local relPos = cam.CFrame:PointToObjectSpace(root.Position)
+				local dir2D = Vector2.new(relPos.X, -relPos.Y)
+				if dir2D.Magnitude < 0.001 then
+					dir2D = Vector2.new(0, -1)
+				else
+					dir2D = dir2D.Unit
+				end
+
+				local screenPos = center + dir2D * ArrowDistance
+				local angleDeg = math.deg(math.atan2(dir2D.Y, dir2D.X)) + 90
+
+				arrow.Size = UDim2.new(0, ArrowSize, 0, ArrowSize)
+				arrow.Position = UDim2.new(0, screenPos.X, 0, screenPos.Y)
+				arrow.Rotation = angleDeg
+				arrow.BackgroundColor3 = ArrowColor
+			end
+		end
+	end
+
+	for plr, arrow in pairs(PlayerArrowFrames) do
+		if not activePlrs[plr] then
+			if arrow and arrow.Parent then arrow:Destroy() end
+			PlayerArrowFrames[plr] = nil
+		end
+	end
+end
+
+local EspToggleBtn = Instance.new("TextButton")
+EspToggleBtn.LayoutOrder = 1
+EspToggleBtn.Size = UDim2.new(1, 0, 0, 38)
+EspToggleBtn.BackgroundColor3 = Colors.Element
+EspToggleBtn.BackgroundTransparency = 0.18
+EspToggleBtn.Text = "  ESP: ВЫКЛ"
+EspToggleBtn.TextColor3 = Colors.TextMain
+EspToggleBtn.Font = Enum.Font.GothamSemibold
+EspToggleBtn.TextSize = 12
+EspToggleBtn.TextXAlignment = Enum.TextXAlignment.Left
+EspToggleBtn.ZIndex = 17
+EspToggleBtn.Parent = UtilitsPage
+StyleCard(EspToggleBtn, 10)
+
+local NameTagsToggleBtn = Instance.new("TextButton")
+NameTagsToggleBtn.LayoutOrder = 2
+NameTagsToggleBtn.Size = UDim2.new(1, 0, 0, 38)
+NameTagsToggleBtn.BackgroundColor3 = Colors.Element
+NameTagsToggleBtn.BackgroundTransparency = 0.18
+NameTagsToggleBtn.Text = "  Нейм-теги (кружок сверху): ВЫКЛ"
+NameTagsToggleBtn.TextColor3 = Colors.TextMain
+NameTagsToggleBtn.Font = Enum.Font.GothamSemibold
+NameTagsToggleBtn.TextSize = 12
+NameTagsToggleBtn.TextXAlignment = Enum.TextXAlignment.Left
+NameTagsToggleBtn.ZIndex = 17
+NameTagsToggleBtn.Parent = UtilitsPage
+StyleCard(NameTagsToggleBtn, 10)
+
+local EspFilterBtn = Instance.new("TextButton")
+EspFilterBtn.LayoutOrder = 3
+EspFilterBtn.Size = UDim2.new(1, 0, 0, 38)
+EspFilterBtn.BackgroundColor3 = Colors.Element
+EspFilterBtn.BackgroundTransparency = 0.18
+EspFilterBtn.Text = "  Показывать: Все (Тиммейты и Враги)"
+EspFilterBtn.TextColor3 = Colors.TextMain
+EspFilterBtn.Font = Enum.Font.GothamSemibold
+EspFilterBtn.TextSize = 12
+EspFilterBtn.TextXAlignment = Enum.TextXAlignment.Left
+EspFilterBtn.ZIndex = 17
+EspFilterBtn.Parent = UtilitsPage
+StyleCard(EspFilterBtn, 10)
+
+EspToggleBtn.MouseButton1Click:Connect(function()
+	EspEnabled = not EspEnabled
+	PlayUiSound(EspEnabled)
+	if EspEnabled then
+		EspToggleBtn.Text = "  ESP: ВКЛ"
+		EspToggleBtn.TextColor3 = Color3.fromRGB(130, 255, 150)
+	else
+		EspToggleBtn.Text = "  ESP: ВЫКЛ"
+		EspToggleBtn.TextColor3 = Colors.TextMain
+		ClearAllEsp()
+	end
+	UpdateEspAndTags()
+end)
+
+NameTagsToggleBtn.MouseButton1Click:Connect(function()
+	NameTagsEnabled = not NameTagsEnabled
+	PlayUiSound(NameTagsEnabled)
+	if NameTagsEnabled then
+		NameTagsToggleBtn.Text = "  Нейм-теги (кружок сверху): ВКЛ"
+		NameTagsToggleBtn.TextColor3 = Color3.fromRGB(130, 255, 150)
+	else
+		NameTagsToggleBtn.Text = "  Нейм-теги (кружок сверху): ВЫКЛ"
+		NameTagsToggleBtn.TextColor3 = Colors.TextMain
+		ClearAllNameTags()
+	end
+	UpdateEspAndTags()
+end)
+
+EspFilterBtn.MouseButton1Click:Connect(function()
+	PlayUiSound(1.0)
+	if EspFilterMode == "All" then
+		EspFilterMode = "Enemies"
+		EspFilterBtn.Text = "  Показывать: Только враги"
+	elseif EspFilterMode == "Enemies" then
+		EspFilterMode = "Teammates"
+		EspFilterBtn.Text = "  Показывать: Только тиммейты"
+	else
+		EspFilterMode = "All"
+		EspFilterBtn.Text = "  Показывать: Все (Тиммейты и Враги)"
+	end
+	UpdateEspAndTags()
+end)
+
+local ArrowsToggleBtn = Instance.new("TextButton")
+ArrowsToggleBtn.LayoutOrder = 4
+ArrowsToggleBtn.Size = UDim2.new(1, 0, 0, 38)
+ArrowsToggleBtn.BackgroundColor3 = Colors.Element
+ArrowsToggleBtn.BackgroundTransparency = 0.18
+ArrowsToggleBtn.Text = "  Стрелочки к игрокам: ВЫКЛ"
+ArrowsToggleBtn.TextColor3 = Colors.TextMain
+ArrowsToggleBtn.Font = Enum.Font.GothamSemibold
+ArrowsToggleBtn.TextSize = 12
+ArrowsToggleBtn.TextXAlignment = Enum.TextXAlignment.Left
+ArrowsToggleBtn.ZIndex = 17
+ArrowsToggleBtn.Parent = UtilitsPage
+StyleCard(ArrowsToggleBtn, 10)
+
+ArrowsToggleBtn.MouseButton1Click:Connect(function()
+	ArrowsEnabled = not ArrowsEnabled
+	PlayUiSound(ArrowsEnabled)
+	if ArrowsEnabled then
+		ArrowsToggleBtn.Text = "  Стрелочки к игрокам: ВКЛ"
+		ArrowsToggleBtn.TextColor3 = Color3.fromRGB(130, 255, 150)
+	else
+		ArrowsToggleBtn.Text = "  Стрелочки к игрокам: ВЫКЛ"
+		ArrowsToggleBtn.TextColor3 = Colors.TextMain
+		ClearAllArrows()
+	end
+end)
+
+local ArrowDistBox = Instance.new("Frame")
+ArrowDistBox.LayoutOrder = 5
+ArrowDistBox.Size = UDim2.new(1, 0, 0, 52)
+ArrowDistBox.BackgroundColor3 = Colors.Element
+ArrowDistBox.BackgroundTransparency = 0.18
+ArrowDistBox.ZIndex = 17
+ArrowDistBox.Parent = UtilitsPage
+StyleCard(ArrowDistBox, 10)
+
+local ArrowDistLbl = Instance.new("TextLabel")
+ArrowDistLbl.Size = UDim2.new(1, -20, 0, 22)
+ArrowDistLbl.Position = UDim2.new(0, 12, 0, 5)
+ArrowDistLbl.BackgroundTransparency = 1
+ArrowDistLbl.Text = "Дальность стрелок от прицела: 120"
+ArrowDistLbl.TextColor3 = Colors.TextMain
+ArrowDistLbl.Font = Enum.Font.GothamSemibold
+ArrowDistLbl.TextSize = 12
+ArrowDistLbl.TextXAlignment = Enum.TextXAlignment.Left
+ArrowDistLbl.ZIndex = 18
+ArrowDistLbl.Parent = ArrowDistBox
+
+local ArrowDistSliderBg = Instance.new("TextButton")
+ArrowDistSliderBg.Size = UDim2.new(1, -24, 0, 8)
+ArrowDistSliderBg.Position = UDim2.new(0, 12, 0, 34)
+ArrowDistSliderBg.BackgroundColor3 = Colors.TopBar
+ArrowDistSliderBg.Text = ""
+ArrowDistSliderBg.AutoButtonColor = false
+ArrowDistSliderBg.ZIndex = 18
+ArrowDistSliderBg.Parent = ArrowDistBox
+AddCorner(ArrowDistSliderBg, 8)
+
+local ArrowDistFill = Instance.new("Frame")
+ArrowDistFill.Size = UDim2.new(0.35, 0, 1, 0)
+ArrowDistFill.BackgroundColor3 = Colors.Accent
+ArrowDistFill.BorderSizePixel = 0
+ArrowDistFill.ZIndex = 19
+ArrowDistFill.Parent = ArrowDistSliderBg
+AddCorner(ArrowDistFill, 8)
+
+local slidingArrowDist = false
+local function UpdateArrowDist(inputPosX)
+	local relX = math.clamp((inputPosX - ArrowDistSliderBg.AbsolutePosition.X) / ArrowDistSliderBg.AbsoluteSize.X, 0, 1)
+	ArrowDistFill.Size = UDim2.new(relX, 0, 1, 0)
+	ArrowDistance = math.floor(45 + (260 - 45) * relX)
+	ArrowDistLbl.Text = "Дальность стрелок от прицела: " .. ArrowDistance
+	PlaySliderSound(relX)
+end
+
+ArrowDistSliderBg.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		slidingArrowDist = true
+		SetSliderFocusMode(ArrowDistBox)
+		UpdateArrowDist(input.Position.X)
+	end
+end)
+
+local ArrowSizeBox = Instance.new("Frame")
+ArrowSizeBox.LayoutOrder = 6
+ArrowSizeBox.Size = UDim2.new(1, 0, 0, 52)
+ArrowSizeBox.BackgroundColor3 = Colors.Element
+ArrowSizeBox.BackgroundTransparency = 0.18
+ArrowSizeBox.ZIndex = 17
+ArrowSizeBox.Parent = UtilitsPage
+StyleCard(ArrowSizeBox, 10)
+
+local ArrowSizeLbl = Instance.new("TextLabel")
+ArrowSizeLbl.Size = UDim2.new(1, -20, 0, 22)
+ArrowSizeLbl.Position = UDim2.new(0, 12, 0, 5)
+ArrowSizeLbl.BackgroundTransparency = 1
+ArrowSizeLbl.Text = "Размер стрелок: 18"
+ArrowSizeLbl.TextColor3 = Colors.TextMain
+ArrowSizeLbl.Font = Enum.Font.GothamSemibold
+ArrowSizeLbl.TextSize = 12
+ArrowSizeLbl.TextXAlignment = Enum.TextXAlignment.Left
+ArrowSizeLbl.ZIndex = 18
+ArrowSizeLbl.Parent = ArrowSizeBox
+
+local ArrowSizeSliderBg = Instance.new("TextButton")
+ArrowSizeSliderBg.Size = UDim2.new(1, -24, 0, 8)
+ArrowSizeSliderBg.Position = UDim2.new(0, 12, 0, 34)
+ArrowSizeSliderBg.BackgroundColor3 = Colors.TopBar
+ArrowSizeSliderBg.Text = ""
+ArrowSizeSliderBg.AutoButtonColor = false
+ArrowSizeSliderBg.ZIndex = 18
+ArrowSizeSliderBg.Parent = ArrowSizeBox
+AddCorner(ArrowSizeSliderBg, 8)
+
+local ArrowSizeFill = Instance.new("Frame")
+ArrowSizeFill.Size = UDim2.new(0.36, 0, 1, 0)
+ArrowSizeFill.BackgroundColor3 = Colors.Accent
+ArrowSizeFill.BorderSizePixel = 0
+ArrowSizeFill.ZIndex = 19
+ArrowSizeFill.Parent = ArrowSizeSliderBg
+AddCorner(ArrowSizeFill, 8)
+
+local slidingArrowSize = false
+local function UpdateArrowSize(inputPosX)
+	local relX = math.clamp((inputPosX - ArrowSizeSliderBg.AbsolutePosition.X) / ArrowSizeSliderBg.AbsoluteSize.X, 0, 1)
+	ArrowSizeFill.Size = UDim2.new(relX, 0, 1, 0)
+	ArrowSize = math.floor(10 + (32 - 10) * relX)
+	ArrowSizeLbl.Text = "Размер стрелок: " .. ArrowSize
+	PlaySliderSound(relX)
+end
+
+ArrowSizeSliderBg.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		slidingArrowSize = true
+		SetSliderFocusMode(ArrowSizeBox)
+		UpdateArrowSize(input.Position.X)
+	end
+end)
+
+local ArrowColorBox = Instance.new("Frame")
+ArrowColorBox.LayoutOrder = 7
+ArrowColorBox.Size = UDim2.new(1, 0, 0, 74)
+ArrowColorBox.BackgroundColor3 = Colors.Element
+ArrowColorBox.BackgroundTransparency = 0.18
+ArrowColorBox.ZIndex = 17
+ArrowColorBox.Parent = UtilitsPage
+StyleCard(ArrowColorBox, 10)
+
+local ArrowColorTitle = Instance.new("TextLabel")
+ArrowColorTitle.Size = UDim2.new(1, -16, 0, 24)
+ArrowColorTitle.Position = UDim2.new(0, 12, 0, 4)
+ArrowColorTitle.BackgroundTransparency = 1
+ArrowColorTitle.Text = "Цвет стрелок"
+ArrowColorTitle.TextColor3 = Colors.TextMain
+ArrowColorTitle.Font = Enum.Font.GothamSemibold
+ArrowColorTitle.TextSize = 12
+ArrowColorTitle.TextXAlignment = Enum.TextXAlignment.Left
+ArrowColorTitle.ZIndex = 18
+ArrowColorTitle.Parent = ArrowColorBox
+
+local ArrowColorsList = {
+	{Name = "Красный", Col = Color3.fromRGB(255, 65, 75)},
+	{Name = "Зеленый", Col = Color3.fromRGB(65, 255, 115)},
+	{Name = "Белый", Col = Color3.fromRGB(255, 255, 255)},
+	{Name = "Голубой", Col = Color3.fromRGB(70, 180, 255)}
+}
+
+for idx, item in ipairs(ArrowColorsList) do
+	local ACBtn = Instance.new("TextButton")
+	ACBtn.Size = UDim2.new(0.232, 0, 0, 30)
+	ACBtn.Position = UDim2.new(0.018 + (idx - 1) * 0.244, 0, 0, 34)
+	ACBtn.BackgroundColor3 = Colors.TopBar
+	ACBtn.Text = item.Name
+	ACBtn.TextColor3 = item.Col
+	ACBtn.Font = Enum.Font.GothamBold
+	ACBtn.TextSize = 11
+	ACBtn.ZIndex = 19
+	ACBtn.Parent = ArrowColorBox
+	AddCorner(ACBtn, 8)
+
+	ACBtn.MouseButton1Click:Connect(function()
+		PlayUiSound(1.0)
+		ArrowColor = item.Col
+	end)
+end
+
+local EspPlayersBox = Instance.new("Frame")
+EspPlayersBox.LayoutOrder = 8
+EspPlayersBox.Size = UDim2.new(1, 0, 0, 148)
+EspPlayersBox.BackgroundColor3 = Colors.Element
+EspPlayersBox.BackgroundTransparency = 0.18
+EspPlayersBox.ZIndex = 17
+EspPlayersBox.Parent = UtilitsPage
+StyleCard(EspPlayersBox, 10)
+
+local EpTitle = Instance.new("TextLabel")
+EpTitle.Size = UDim2.new(1, -16, 0, 24)
+EpTitle.Position = UDim2.new(0, 12, 0, 4)
+EpTitle.BackgroundTransparency = 1
+EpTitle.Text = "Цвет игроков (Клик: Авто → Зеленый → Красный)"
+EpTitle.TextColor3 = Colors.TextMain
+EpTitle.Font = Enum.Font.GothamSemibold
+EpTitle.TextSize = 11
+EpTitle.TextXAlignment = Enum.TextXAlignment.Left
+EpTitle.ZIndex = 18
+EpTitle.Parent = EspPlayersBox
+
+local EspPlayersScroll = Instance.new("ScrollingFrame")
+EspPlayersScroll.Size = UDim2.new(1, -16, 0, 110)
+EspPlayersScroll.Position = UDim2.new(0, 8, 0, 30)
+EspPlayersScroll.BackgroundTransparency = 1
+EspPlayersScroll.BorderSizePixel = 0
+EspPlayersScroll.ScrollBarThickness = 2
+EspPlayersScroll.ZIndex = 18
+EspPlayersScroll.Parent = EspPlayersBox
+
+local EpListLayout = Instance.new("UIListLayout")
+EpListLayout.Padding = UDim.new(0, 4)
+EpListLayout.Parent = EspPlayersScroll
+
+RebuildEspList = function()
+	for _, ch in ipairs(EspPlayersScroll:GetChildren()) do
+		if ch:IsA("TextButton") then ch:Destroy() end
+	end
+	local count = 0
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then
+			count += 1
+			local tag = CustomPlayerEspColor[plr.Name]
+			local statusLabel = "Авто"
+			local col = Colors.TextMain
+			if tag == "Green" then
+				statusLabel = "Зеленый"
+				col = Color3.fromRGB(65, 255, 115)
+			elseif tag == "Red" then
+				statusLabel = "Красный"
+				col = Color3.fromRGB(255, 65, 75)
+			end
+
+			local rowBtn = Instance.new("TextButton")
+			rowBtn.Size = UDim2.new(1, -6, 0, 26)
+			rowBtn.BackgroundColor3 = Colors.TopBar
+			rowBtn.Text = "  " .. plr.Name .. "  [" .. statusLabel .. "]"
+			rowBtn.TextColor3 = col
+			rowBtn.Font = Enum.Font.GothamSemibold
+			rowBtn.TextSize = 11
+			rowBtn.TextXAlignment = Enum.TextXAlignment.Left
+			rowBtn.ZIndex = 19
+			rowBtn.Parent = EspPlayersScroll
+			AddCorner(rowBtn, 7)
+
+			rowBtn.MouseButton1Click:Connect(function()
+				PlayUiSound(1.0)
+				local cur = CustomPlayerEspColor[plr.Name]
+				if not cur then
+					CustomPlayerEspColor[plr.Name] = "Green"
+				elseif cur == "Green" then
+					CustomPlayerEspColor[plr.Name] = "Red"
+				else
+					CustomPlayerEspColor[plr.Name] = nil
+				end
+				RebuildEspList()
+				UpdateEspAndTags()
+			end)
+		end
+	end
+	EspPlayersScroll.CanvasSize = UDim2.new(0, 0, 0, count * 30)
+end
+
+RebuildEspList()
+
+local espLoopConn = RunService.Heartbeat:Connect(function()
+	if EspEnabled or NameTagsEnabled then
+		UpdateEspAndTags()
+	end
+end)
+
+local arrowsRenderConn = RunService.RenderStepped:Connect(function()
+	if ArrowsEnabled then
+		UpdateArrowsRender()
+	end
+end)
+
+-- ==================== SETTINGS: НОВОГОДНИЕ ЭМОДЗИ, СЕТКА, ФОН, ЗВУКИ ====================
+local SnowEnabled = false
+local SnowSpeed = 45
+local SnowColor = Color3.fromRGB(255, 255, 255)
+local NewYearEmojis = {"❄️", "🎄", "🎁", "⛄", "✨", "🔔"}
+local Snowflakes = {}
+
+for i = 1, 48 do
+	local flake = Instance.new("TextLabel")
+	local size = math.random(14, 22)
+	local emoji = NewYearEmojis[(i % #NewYearEmojis) + 1]
+	flake.Size = UDim2.new(0, size, 0, size)
+	flake.Position = UDim2.new(math.random(), 0, math.random(), 0)
+	flake.BackgroundTransparency = 1
+	flake.Text = emoji
+	flake.TextColor3 = SnowColor
+	flake.TextTransparency = math.random(1, 4) / 10
+	flake.Font = Enum.Font.GothamBold
+	flake.TextScaled = true
+	flake.ZIndex = 6
+	flake.Parent = SnowContainer
+
+	table.insert(Snowflakes, {
+		Obj = flake,
+		SpeedMult = math.random(7, 14) / 10,
+		Drift = (math.random() - 0.5) * 0.15,
+		SpinSpeed = (math.random() - 0.5) * 90
+	})
+end
+
+local function ApplyBackgroundMode()
+	GridContainer.Visible = GridVisibleEnabled
+	if UseGrayTransparentBg then
+		MainFrame.BackgroundColor3 = Color3.fromRGB(40, 40, 48)
+		MainFrame.BackgroundTransparency = 0.36
+	else
+		MainFrame.BackgroundColor3 = Colors.MainBg
+		MainFrame.BackgroundTransparency = 0.14
+	end
+end
+
+local ThemeBox = Instance.new("Frame")
+ThemeBox.LayoutOrder = 1
+ThemeBox.Size = UDim2.new(1, 0, 0, 108)
+ThemeBox.BackgroundColor3 = Colors.Element
+ThemeBox.BackgroundTransparency = 0.18
+ThemeBox.ZIndex = 17
+ThemeBox.Parent = SettingsPage
+StyleCard(ThemeBox, 10)
+
+local ThTitle = Instance.new("TextLabel")
+ThTitle.Size = UDim2.new(1, -16, 0, 24)
+ThTitle.Position = UDim2.new(0, 12, 0, 4)
+ThTitle.BackgroundTransparency = 1
+ThTitle.Text = "Тема интерфейса"
+ThTitle.TextColor3 = Colors.TextMain
+ThTitle.Font = Enum.Font.GothamSemibold
+ThTitle.TextSize = 12
+ThTitle.TextXAlignment = Enum.TextXAlignment.Left
+ThTitle.ZIndex = 18
+ThTitle.Parent = ThemeBox
+
+local ThemeList = {"Белая", "Оранжевая", "Красная", "Синяя", "Новогодняя"}
+local ResizeDotRef = nil
+local SnowFillRef = nil
+local MenuScaleFillRef = nil
+local SoundVolFillRef = nil
+local FocusFadeFillRef = nil
+
+local function ApplyTheme(themeName)
+	local t = Themes[themeName]
+	if not t then return end
+
+	Colors.Accent = t.Accent
+	Colors.MainBg = t.Tint
+	Colors.Border = t.Border
+
+	ApplyBackgroundMode()
+	TweenService:Create(MainStroke, TweenInfo.new(0.3), {Color = t.Border}):Play()
+	TweenService:Create(TopStroke, TweenInfo.new(0.3), {Color = t.Border}):Play()
+	TweenService:Create(SideStroke, TweenInfo.new(0.3), {Color = t.Border}):Play()
+	TweenService:Create(AccentPill, TweenInfo.new(0.3), {BackgroundColor3 = t.Accent}):Play()
+
+	for _, tab in ipairs(Tabs) do
+		tab.Ind.BackgroundColor3 = t.Accent
+		tab.Stroke.Color = t.Border
+	end
+	for _, ps in ipairs(PageStrokes) do
+		ps.Color = t.Border
+	end
+	for _, es in ipairs(AllElementStrokes) do
+		es.Color = t.Border
+	end
+	for _, gs in ipairs(GridStrokes) do
+		gs.Color = t.Accent
+	end
+	MySpeedFill.BackgroundColor3 = t.Accent
+	MyJumpFill.BackgroundColor3 = t.Accent
+	MyFovFill.BackgroundColor3 = t.Accent
+	ArrowDistFill.BackgroundColor3 = t.Accent
+	ArrowSizeFill.BackgroundColor3 = t.Accent
+	if FlyFillRef then FlyFillRef.BackgroundColor3 = t.Accent end
+	if ResizeDotRef then ResizeDotRef.BackgroundColor3 = t.Accent end
+	if SnowFillRef then SnowFillRef.BackgroundColor3 = t.Accent end
+	if MenuScaleFillRef then MenuScaleFillRef.BackgroundColor3 = t.Accent end
+	if SoundVolFillRef then SoundVolFillRef.BackgroundColor3 = t.Accent end
+	if FocusFadeFillRef then FocusFadeFillRef.BackgroundColor3 = t.Accent end
+end
+
+for idx, tName in ipairs(ThemeList) do
+	local TBtn = Instance.new("TextButton")
+	local row = (idx <= 4) and 0 or 1
+	local colIdx = (idx <= 4) and (idx - 1) or 0
+	local widthScale = (idx <= 4) and 0.232 or 0.964
+	local posX = (idx <= 4) and (0.018 + colIdx * 0.244) or 0.018
+	local posY = (row == 0) and 32 or 68
+
+	TBtn.Size = UDim2.new(widthScale, 0, 0, 30)
+	TBtn.Position = UDim2.new(posX, 0, 0, posY)
+	TBtn.BackgroundColor3 = Colors.TopBar
+	TBtn.Text = (tName == "Новогодняя") and "🎄 Новогодняя ❄️" or tName
+	TBtn.TextColor3 = Themes[tName].Accent
+	TBtn.Font = Enum.Font.GothamBold
+	TBtn.TextSize = 11
+	TBtn.ZIndex = 19
+	TBtn.Parent = ThemeBox
+	AddCorner(TBtn, 8)
+	AddStroke(TBtn, Themes[tName].Border, 1, 0.2)
+
+	TBtn.MouseButton1Click:Connect(function()
+		PlayUiSound(1.12)
+		ApplyTheme(tName)
+	end)
+end
+
+local GridToggleBtn = Instance.new("TextButton")
+GridToggleBtn.LayoutOrder = 2
+GridToggleBtn.Size = UDim2.new(1, 0, 0, 38)
+GridToggleBtn.BackgroundColor3 = Colors.Element
+GridToggleBtn.BackgroundTransparency = 0.18
+GridToggleBtn.Text = "  Сетка на фоне: ВКЛ"
+GridToggleBtn.TextColor3 = Color3.fromRGB(130, 255, 150)
+GridToggleBtn.Font = Enum.Font.GothamSemibold
+GridToggleBtn.TextSize = 12
+GridToggleBtn.TextXAlignment = Enum.TextXAlignment.Left
+GridToggleBtn.ZIndex = 17
+GridToggleBtn.Parent = SettingsPage
+StyleCard(GridToggleBtn, 10)
+
+GridToggleBtn.MouseButton1Click:Connect(function()
+	GridVisibleEnabled = not GridVisibleEnabled
+	PlayUiSound(GridVisibleEnabled)
+	ApplyBackgroundMode()
+	if GridVisibleEnabled then
+		GridToggleBtn.Text = "  Сетка на фоне: ВКЛ"
+		GridToggleBtn.TextColor3 = Color3.fromRGB(130, 255, 150)
+	else
+		GridToggleBtn.Text = "  Сетка на фоне: ВЫКЛ"
+		GridToggleBtn.TextColor3 = Colors.TextMain
+	end
+end)
+
+local BgStyleToggleBtn = Instance.new("TextButton")
+BgStyleToggleBtn.LayoutOrder = 3
+BgStyleToggleBtn.Size = UDim2.new(1, 0, 0, 38)
+BgStyleToggleBtn.BackgroundColor3 = Colors.Element
+BgStyleToggleBtn.BackgroundTransparency = 0.18
+BgStyleToggleBtn.Text = "  Фон: Тематический"
+BgStyleToggleBtn.TextColor3 = Colors.TextMain
+BgStyleToggleBtn.Font = Enum.Font.GothamSemibold
+BgStyleToggleBtn.TextSize = 12
+BgStyleToggleBtn.TextXAlignment = Enum.TextXAlignment.Left
+BgStyleToggleBtn.ZIndex = 17
+BgStyleToggleBtn.Parent = SettingsPage
+StyleCard(BgStyleToggleBtn, 10)
+
+BgStyleToggleBtn.MouseButton1Click:Connect(function()
+	UseGrayTransparentBg = not UseGrayTransparentBg
+	PlayUiSound(UseGrayTransparentBg)
+	ApplyBackgroundMode()
+	if UseGrayTransparentBg then
+		BgStyleToggleBtn.Text = "  Фон: Прозрачный серый"
+		BgStyleToggleBtn.TextColor3 = Color3.fromRGB(185, 190, 205)
+	else
+		BgStyleToggleBtn.Text = "  Фон: Тематический"
+		BgStyleToggleBtn.TextColor3 = Colors.TextMain
+	end
+end)
+
+-- Громкость звуков модулей и тогглов
+local SoundVolBox = Instance.new("Frame")
+SoundVolBox.LayoutOrder = 4
+SoundVolBox.Size = UDim2.new(1, 0, 0, 52)
+SoundVolBox.BackgroundColor3 = Colors.Element
+SoundVolBox.BackgroundTransparency = 0.18
+SoundVolBox.ZIndex = 17
+SoundVolBox.Parent = SettingsPage
+StyleCard(SoundVolBox, 10)
+
+local SoundVolLbl = Instance.new("TextLabel")
+SoundVolLbl.Size = UDim2.new(1, -20, 0, 22)
+SoundVolLbl.Position = UDim2.new(0, 12, 0, 5)
+SoundVolLbl.BackgroundTransparency = 1
+SoundVolLbl.Text = "Громкость звуков: 45%"
+SoundVolLbl.TextColor3 = Colors.TextMain
+SoundVolLbl.Font = Enum.Font.GothamSemibold
+SoundVolLbl.TextSize = 12
+SoundVolLbl.TextXAlignment = Enum.TextXAlignment.Left
+SoundVolLbl.ZIndex = 18
+SoundVolLbl.Parent = SoundVolBox
+
+local SoundVolSliderBg = Instance.new("TextButton")
+SoundVolSliderBg.Size = UDim2.new(1, -24, 0, 8)
+SoundVolSliderBg.Position = UDim2.new(0, 12, 0, 34)
+SoundVolSliderBg.BackgroundColor3 = Colors.TopBar
+SoundVolSliderBg.Text = ""
+SoundVolSliderBg.AutoButtonColor = false
+SoundVolSliderBg.ZIndex = 18
+SoundVolSliderBg.Parent = SoundVolBox
+AddCorner(SoundVolSliderBg, 8)
+
+local SoundVolFill = Instance.new("Frame")
+SoundVolFill.Size = UDim2.new(0.45, 0, 1, 0)
+SoundVolFill.BackgroundColor3 = Colors.Accent
+SoundVolFill.BorderSizePixel = 0
+SoundVolFill.ZIndex = 19
+SoundVolFill.Parent = SoundVolSliderBg
+SoundVolFillRef = SoundVolFill
+AddCorner(SoundVolFill, 8)
+
+local slidingSoundVol = false
+local function UpdateSoundVol(inputPosX)
+	local relX = math.clamp((inputPosX - SoundVolSliderBg.AbsolutePosition.X) / SoundVolSliderBg.AbsoluteSize.X, 0, 1)
+	SoundVolFill.Size = UDim2.new(relX, 0, 1, 0)
+	SoundVolume = relX
+	clickSound.Volume = SoundVolume
+	sliderSound.Volume = SoundVolume * 0.55
+	hoverSound.Volume = SoundVolume * 0.22
+	focusSound.Volume = SoundVolume * 0.55
+	bindSound.Volume = SoundVolume * 0.7
+	SoundVolLbl.Text = "Громкость звуков: " .. math.floor(relX * 100 + 0.5) .. "%"
+	PlaySliderSound(relX)
+end
+
+SoundVolSliderBg.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		slidingSoundVol = true
+		SetSliderFocusMode(SoundVolBox)
+		UpdateSoundVol(input.Position.X)
+	end
+end)
+
+-- Настройка размера меню (Scale)
+local MenuSizeBox = Instance.new("Frame")
+MenuSizeBox.LayoutOrder = 5
+MenuSizeBox.Size = UDim2.new(1, 0, 0, 52)
+MenuSizeBox.BackgroundColor3 = Colors.Element
+MenuSizeBox.BackgroundTransparency = 0.18
+MenuSizeBox.ZIndex = 17
+MenuSizeBox.Parent = SettingsPage
+StyleCard(MenuSizeBox, 10)
+
+local MenuSizeLbl = Instance.new("TextLabel")
+MenuSizeLbl.Size = UDim2.new(1, -90, 0, 22)
+MenuSizeLbl.Position = UDim2.new(0, 12, 0, 5)
+MenuSizeLbl.BackgroundTransparency = 1
+MenuSizeLbl.Text = "Размер меню: 100%"
+MenuSizeLbl.TextColor3 = Colors.TextMain
+MenuSizeLbl.Font = Enum.Font.GothamSemibold
+MenuSizeLbl.TextSize = 12
+MenuSizeLbl.TextXAlignment = Enum.TextXAlignment.Left
+MenuSizeLbl.ZIndex = 18
+MenuSizeLbl.Parent = MenuSizeBox
+
+local ResetScaleBtn = Instance.new("TextButton")
+ResetScaleBtn.Size = UDim2.new(0, 66, 0, 20)
+ResetScaleBtn.Position = UDim2.new(1, -78, 0, 6)
+ResetScaleBtn.BackgroundColor3 = Colors.TopBar
+ResetScaleBtn.Text = "Сброс"
+ResetScaleBtn.TextColor3 = Colors.TextDim
+ResetScaleBtn.Font = Enum.Font.GothamBold
+ResetScaleBtn.TextSize = 10
+ResetScaleBtn.ZIndex = 19
+ResetScaleBtn.Parent = MenuSizeBox
+AddCorner(ResetScaleBtn, 6)
+
+local MenuSizeSliderBg = Instance.new("TextButton")
+MenuSizeSliderBg.Size = UDim2.new(1, -24, 0, 8)
+MenuSizeSliderBg.Position = UDim2.new(0, 12, 0, 34)
+MenuSizeSliderBg.BackgroundColor3 = Colors.TopBar
+MenuSizeSliderBg.Text = ""
+MenuSizeSliderBg.AutoButtonColor = false
+MenuSizeSliderBg.ZIndex = 18
+MenuSizeSliderBg.Parent = MenuSizeBox
+AddCorner(MenuSizeSliderBg, 8)
+
+local MenuSizeFill = Instance.new("Frame")
+MenuSizeFill.Size = UDim2.new(0.5, 0, 1, 0)
+MenuSizeFill.BackgroundColor3 = Colors.Accent
+MenuSizeFill.BorderSizePixel = 0
+MenuSizeFill.ZIndex = 19
+MenuSizeFill.Parent = MenuSizeSliderBg
+MenuScaleFillRef = MenuSizeFill
+AddCorner(MenuSizeFill, 8)
+
+local slidingMenuScale = false
+local function SetMenuScaleValue(mult, playTick)
+	MenuScaleMultiplier = math.clamp(mult, 0.65, 1.35)
+	local relX = (MenuScaleMultiplier - 0.65) / (1.35 - 0.65)
+	MenuSizeFill.Size = UDim2.new(relX, 0, 1, 0)
+	MenuSizeLbl.Text = "Размер меню: " .. math.floor(MenuScaleMultiplier * 100 + 0.5) .. "%"
+	if isOpen and not isDestroyed then
+		TweenService:Create(UIScale, TweenInfo.new(0.14, Enum.EasingStyle.Quad), {Scale = MenuScaleMultiplier}):Play()
+	end
+	if playTick then
+		PlaySliderSound(relX)
+	end
+end
+
+local function UpdateMenuScale(inputPosX)
+	local relX = math.clamp((inputPosX - MenuSizeSliderBg.AbsolutePosition.X) / MenuSizeSliderBg.AbsoluteSize.X, 0, 1)
+	SetMenuScaleValue(0.65 + (1.35 - 0.65) * relX, true)
+end
+
+MenuSizeSliderBg.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		slidingMenuScale = true
+		SetSliderFocusMode(MenuSizeBox)
+		UpdateMenuScale(input.Position.X)
+	end
+end)
+
+ResetScaleBtn.MouseButton1Click:Connect(function()
+	PlayUiSound(1.0)
+	SetMenuScaleValue(1.0, false)
+end)
+
+local SnowToggleBtn = Instance.new("TextButton")
+SnowToggleBtn.LayoutOrder = 6
+SnowToggleBtn.Size = UDim2.new(1, 0, 0, 38)
+SnowToggleBtn.BackgroundColor3 = Colors.Element
+SnowToggleBtn.BackgroundTransparency = 0.18
+SnowToggleBtn.Text = ""
+SnowToggleBtn.ZIndex = 17
+SnowToggleBtn.Parent = SettingsPage
+StyleCard(SnowToggleBtn, 10)
+
+local SnowToggleLbl = Instance.new("TextLabel")
+SnowToggleLbl.Size = UDim2.new(1, -20, 1, 0)
+SnowToggleLbl.Position = UDim2.new(0, 12, 0, 0)
+SnowToggleLbl.BackgroundTransparency = 1
+SnowToggleLbl.Text = "Новогодние эмодзи (❄️🎄🎁): ВЫКЛ"
+SnowToggleLbl.TextColor3 = Colors.TextMain
+SnowToggleLbl.Font = Enum.Font.GothamSemibold
+SnowToggleLbl.TextSize = 12
+SnowToggleLbl.TextXAlignment = Enum.TextXAlignment.Left
+SnowToggleLbl.ZIndex = 18
+SnowToggleLbl.Parent = SnowToggleBtn
+
+SnowToggleBtn.MouseButton1Click:Connect(function()
+	SnowEnabled = not SnowEnabled
+	PlayUiSound(SnowEnabled)
+	SnowContainer.Visible = SnowEnabled
+	if SnowEnabled then
+		SnowToggleLbl.Text = "Новогодние эмодзи (❄️🎄🎁): ВКЛ"
+		SnowToggleLbl.TextColor3 = Color3.fromRGB(130, 255, 150)
+	else
+		SnowToggleLbl.Text = "Новогодние эмодзи (❄️🎄🎁): ВЫКЛ"
+		SnowToggleLbl.TextColor3 = Colors.TextMain
+	end
+end)
+
+local SnowSpeedBox = Instance.new("Frame")
+SnowSpeedBox.LayoutOrder = 7
+SnowSpeedBox.Size = UDim2.new(1, 0, 0, 52)
+SnowSpeedBox.BackgroundColor3 = Colors.Element
+SnowSpeedBox.BackgroundTransparency = 0.18
+SnowSpeedBox.ZIndex = 17
+SnowSpeedBox.Parent = SettingsPage
+StyleCard(SnowSpeedBox, 10)
+
+local SnowSpeedLbl = Instance.new("TextLabel")
+SnowSpeedLbl.Size = UDim2.new(1, -20, 0, 22)
+SnowSpeedLbl.Position = UDim2.new(0, 12, 0, 5)
+SnowSpeedLbl.BackgroundTransparency = 1
+SnowSpeedLbl.Text = "Скорость падения: 45"
+SnowSpeedLbl.TextColor3 = Colors.TextMain
+SnowSpeedLbl.Font = Enum.Font.GothamSemibold
+SnowSpeedLbl.TextSize = 12
+SnowSpeedLbl.TextXAlignment = Enum.TextXAlignment.Left
+SnowSpeedLbl.ZIndex = 18
+SnowSpeedLbl.Parent = SnowSpeedBox
+
+local SnowSliderBg = Instance.new("TextButton")
+SnowSliderBg.Size = UDim2.new(1, -24, 0, 8)
+SnowSliderBg.Position = UDim2.new(0, 12, 0, 34)
+SnowSliderBg.BackgroundColor3 = Colors.TopBar
+SnowSliderBg.Text = ""
+SnowSliderBg.AutoButtonColor = false
+SnowSliderBg.ZIndex = 18
+SnowSliderBg.Parent = SnowSpeedBox
+AddCorner(SnowSliderBg, 8)
+
+local SnowSliderFill = Instance.new("Frame")
+SnowSliderFill.Size = UDim2.new(0.22, 0, 1, 0)
+SnowSliderFill.BackgroundColor3 = Colors.Accent
+SnowSliderFill.BorderSizePixel = 0
+SnowSliderFill.ZIndex = 19
+SnowSliderFill.Parent = SnowSliderBg
+SnowFillRef = SnowSliderFill
+AddCorner(SnowSliderFill, 8)
+
+local slidingSnow = false
+local function UpdateSnowSpeed(inputPosX)
+	local relX = math.clamp((inputPosX - SnowSliderBg.AbsolutePosition.X) / SnowSliderBg.AbsoluteSize.X, 0, 1)
+	SnowSliderFill.Size = UDim2.new(relX, 0, 1, 0)
+	SnowSpeed = math.floor(10 + (180 - 10) * relX)
+	SnowSpeedLbl.Text = "Скорость падения: " .. SnowSpeed
+	PlaySliderSound(relX)
+end
+
+SnowSliderBg.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		slidingSnow = true
+		SetSliderFocusMode(SnowSpeedBox)
+		UpdateSnowSpeed(input.Position.X)
+	end
+end)
+
+local SnowColorBox = Instance.new("Frame")
+SnowColorBox.LayoutOrder = 8
+SnowColorBox.Size = UDim2.new(1, 0, 0, 74)
+SnowColorBox.BackgroundColor3 = Colors.Element
+SnowColorBox.BackgroundTransparency = 0.18
+SnowColorBox.ZIndex = 17
+SnowColorBox.Parent = SettingsPage
+StyleCard(SnowColorBox, 10)
+
+local ScTitle = Instance.new("TextLabel")
+ScTitle.Size = UDim2.new(1, -16, 0, 24)
+ScTitle.Position = UDim2.new(0, 12, 0, 4)
+ScTitle.BackgroundTransparency = 1
+ScTitle.Text = "Оттенок новогодних частиц"
+ScTitle.TextColor3 = Colors.TextMain
+ScTitle.Font = Enum.Font.GothamSemibold
+ScTitle.TextSize = 12
+ScTitle.TextXAlignment = Enum.TextXAlignment.Left
+ScTitle.ZIndex = 18
+ScTitle.Parent = SnowColorBox
+
+local SnowColorsList = {
+	{Name = "Белый", Col = Color3.fromRGB(255, 255, 255)},
+	{Name = "Голубой", Col = Color3.fromRGB(110, 200, 255)},
+	{Name = "Оранж", Col = Color3.fromRGB(255, 150, 50)},
+	{Name = "Красный", Col = Color3.fromRGB(255, 75, 85)}
+}
+
+for idx, item in ipairs(SnowColorsList) do
+	local CBtn = Instance.new("TextButton")
+	CBtn.Size = UDim2.new(0.232, 0, 0, 30)
+	CBtn.Position = UDim2.new(0.018 + (idx - 1) * 0.244, 0, 0, 34)
+	CBtn.BackgroundColor3 = Colors.TopBar
+	CBtn.Text = item.Name
+	CBtn.TextColor3 = item.Col
+	CBtn.Font = Enum.Font.GothamBold
+	CBtn.TextSize = 11
+	CBtn.ZIndex = 19
+	CBtn.Parent = SnowColorBox
+	AddCorner(CBtn, 8)
+
+	CBtn.MouseButton1Click:Connect(function()
+		PlayUiSound(1.0)
+		SnowColor = item.Col
+		for _, fl in ipairs(Snowflakes) do
+			fl.Obj.TextColor3 = SnowColor
+		end
+	end)
+end
+
+local MenuKeyBindBtn = Instance.new("TextButton")
+MenuKeyBindBtn.LayoutOrder = 9
+MenuKeyBindBtn.Size = UDim2.new(1, 0, 0, 38)
+MenuKeyBindBtn.BackgroundColor3 = Colors.Element
+MenuKeyBindBtn.BackgroundTransparency = 0.18
+MenuKeyBindBtn.Text = "  Кнопка открытия чита: [CTRL / K]"
+MenuKeyBindBtn.TextColor3 = Colors.TextMain
+MenuKeyBindBtn.Font = Enum.Font.GothamSemibold
+MenuKeyBindBtn.TextSize = 12
+MenuKeyBindBtn.TextXAlignment = Enum.TextXAlignment.Left
+MenuKeyBindBtn.ZIndex = 17
+MenuKeyBindBtn.Parent = SettingsPage
+StyleCard(MenuKeyBindBtn, 10)
+
+MenuKeyBindBtn.MouseButton1Click:Connect(function()
+	PlayUiSound(1.0)
+	isBindingMenuKey = true
+	isBindingKey = false
+	MenuKeyBindBtn.Text = "  Нажми новую клавишу для открытия..."
+	MenuKeyBindBtn.TextColor3 = Color3.fromRGB(255, 205, 95)
+end)
+
+local FocusFadeBox = Instance.new("Frame")
+FocusFadeBox.LayoutOrder = 10
+FocusFadeBox.Size = UDim2.new(1, 0, 0, 52)
+FocusFadeBox.BackgroundColor3 = Colors.Element
+FocusFadeBox.BackgroundTransparency = 0.18
+FocusFadeBox.ZIndex = 17
+FocusFadeBox.Parent = SettingsPage
+StyleCard(FocusFadeBox, 10)
+
+local FocusFadeLbl = Instance.new("TextLabel")
+FocusFadeLbl.Size = UDim2.new(1, -20, 0, 22)
+FocusFadeLbl.Position = UDim2.new(0, 12, 0, 5)
+FocusFadeLbl.BackgroundTransparency = 1
+FocusFadeLbl.Text = "Прозрачность фона при ползунке: 88%"
+FocusFadeLbl.TextColor3 = Colors.TextMain
+FocusFadeLbl.Font = Enum.Font.GothamSemibold
+FocusFadeLbl.TextSize = 12
+FocusFadeLbl.TextXAlignment = Enum.TextXAlignment.Left
+FocusFadeLbl.ZIndex = 18
+FocusFadeLbl.Parent = FocusFadeBox
+
+local FocusFadeSliderBg = Instance.new("TextButton")
+FocusFadeSliderBg.Size = UDim2.new(1, -24, 0, 8)
+FocusFadeSliderBg.Position = UDim2.new(0, 12, 0, 34)
+FocusFadeSliderBg.BackgroundColor3 = Colors.TopBar
+FocusFadeSliderBg.Text = ""
+FocusFadeSliderBg.AutoButtonColor = false
+FocusFadeSliderBg.ZIndex = 18
+FocusFadeSliderBg.Parent = FocusFadeBox
+AddCorner(FocusFadeSliderBg, 8)
+
+local FocusFadeFill = Instance.new("Frame")
+FocusFadeFill.Size = UDim2.new(0.84, 0, 1, 0)
+FocusFadeFill.BackgroundColor3 = Colors.Accent
+FocusFadeFill.BorderSizePixel = 0
+FocusFadeFill.ZIndex = 19
+FocusFadeFill.Parent = FocusFadeSliderBg
+FocusFadeFillRef = FocusFadeFill
+AddCorner(FocusFadeFill, 8)
+
+local slidingFocusFade = false
+local function UpdateFocusFade(inputPosX)
+	local relX = math.clamp((inputPosX - FocusFadeSliderBg.AbsolutePosition.X) / FocusFadeSliderBg.AbsoluteSize.X, 0, 1)
+	FocusFadeFill.Size = UDim2.new(relX, 0, 1, 0)
+	FocusFadeAlpha = 0.35 + relX * 0.62
+	FocusFadeLbl.Text = "Прозрачность фона при ползунке: " .. math.floor(FocusFadeAlpha * 100 + 0.5) .. "%"
+	PlaySliderSound(relX)
+end
+
+FocusFadeSliderBg.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		slidingFocusFade = true
+		SetSliderFocusMode(FocusFadeBox)
+		UpdateFocusFade(input.Position.X)
+	end
+end)
+
+local CommunityBox = Instance.new("Frame")
+CommunityBox.LayoutOrder = 11
+CommunityBox.Size = UDim2.new(1, 0, 0, 74)
+CommunityBox.BackgroundColor3 = Colors.Element
+CommunityBox.BackgroundTransparency = 0.18
+CommunityBox.ZIndex = 17
+CommunityBox.Parent = SettingsPage
+StyleCard(CommunityBox, 10)
+
+local CmTitle = Instance.new("TextLabel")
+CmTitle.Size = UDim2.new(1, -16, 0, 24)
+CmTitle.Position = UDim2.new(0, 12, 0, 4)
+CmTitle.BackgroundTransparency = 1
+CmTitle.Text = "Сообщество"
+CmTitle.TextColor3 = Colors.TextMain
+CmTitle.Font = Enum.Font.GothamSemibold
+CmTitle.TextSize = 12
+CmTitle.TextXAlignment = Enum.TextXAlignment.Left
+CmTitle.ZIndex = 18
+CmTitle.Parent = CommunityBox
+
+local TgBtn = Instance.new("TextButton")
+TgBtn.Size = UDim2.new(1, -20, 0, 32)
+TgBtn.Position = UDim2.new(0, 10, 0, 32)
+TgBtn.BackgroundColor3 = Colors.TopBar
+TgBtn.Text = "Telegram: @swann1x  (Нажми, чтобы скопировать)"
+TgBtn.TextColor3 = Color3.fromRGB(90, 185, 255)
+TgBtn.Font = Enum.Font.GothamBold
+TgBtn.TextSize = 12
+TgBtn.ZIndex = 19
+TgBtn.Parent = CommunityBox
+AddCorner(TgBtn, 8)
+
+TgBtn.MouseButton1Click:Connect(function()
+	PlayUiSound(true)
+	if setclipboard then
+		setclipboard("https://t.me")
+	end
+	TgBtn.Text = "Скопировано: @swann1x ✓"
+	task.delay(2, function()
+		if TgBtn then
+			TgBtn.Text = "Telegram: @swann1x  (Нажми, чтобы скопировать)"
+		end
+	end)
+end)
+
+-- ==================== RESIZE & CONFIRM OVERLAY ====================
+local ResizeDot = Instance.new("TextButton")
+ResizeDot.Name = "ResizeDot"
+ResizeDot.Size = UDim2.new(0, 16, 0, 16)
+ResizeDot.Position = UDim2.new(1, -20, 1, -20)
+ResizeDot.BackgroundColor3 = Colors.Accent
+ResizeDot.BackgroundTransparency = 0.15
+ResizeDot.Text = ""
+ResizeDot.AutoButtonColor = false
+ResizeDot.ZIndex = 35
+ResizeDot.Parent = MainFrame
+ResizeDotRef = ResizeDot
+AddCorner(ResizeDot, 99)
+AddStroke(ResizeDot, Colors.TopBar, 2, 0)
+
+local ConfirmOverlay = Instance.new("Frame")
+ConfirmOverlay.Name = "ConfirmOverlay"
+ConfirmOverlay.Size = UDim2.new(1, 0, 1, 0)
+ConfirmOverlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+ConfirmOverlay.BackgroundTransparency = 0.45
+ConfirmOverlay.Visible = false
+ConfirmOverlay.ZIndex = 50
+ConfirmOverlay.Parent = MainFrame
+
+local ConfirmBox = Instance.new("Frame")
+ConfirmBox.Size = UDim2.new(0, 310, 0, 146)
+ConfirmBox.Position = UDim2.new(0.5, -155, 0.5, -73)
+ConfirmBox.BackgroundColor3 = Colors.TopBar
+ConfirmBox.BackgroundTransparency = 0.04
+ConfirmBox.ZIndex = 55
+ConfirmBox.Parent = ConfirmOverlay
+AddCorner(ConfirmBox, 16)
+AddStroke(ConfirmBox, Colors.Border, 1.5, 0.1)
+
+local ConfirmTitle = Instance.new("TextLabel")
+ConfirmTitle.Size = UDim2.new(1, -20, 0, 36)
+ConfirmTitle.Position = UDim2.new(0, 10, 0, 14)
+ConfirmTitle.BackgroundTransparency = 1
+ConfirmTitle.Text = "Точно закрыть скрипт?"
+ConfirmTitle.TextColor3 = Colors.TextMain
+ConfirmTitle.Font = Enum.Font.GothamBold
+ConfirmTitle.TextSize = 15
+ConfirmTitle.ZIndex = 56
+ConfirmTitle.Parent = ConfirmBox
+
+local ConfirmSub = Instance.new("TextLabel")
+ConfirmSub.Size = UDim2.new(1, -24, 0, 26)
+ConfirmSub.Position = UDim2.new(0, 12, 0, 46)
+ConfirmSub.BackgroundTransparency = 1
+ConfirmSub.Text = "Меню больше не откроется на Ctrl"
+ConfirmSub.TextColor3 = Colors.TextDim
+ConfirmSub.Font = Enum.Font.Gotham
+ConfirmSub.TextSize = 12
+ConfirmSub.ZIndex = 56
+ConfirmSub.Parent = ConfirmBox
+
+local YesBtn = Instance.new("TextButton")
+YesBtn.Size = UDim2.new(0, 124, 0, 36)
+YesBtn.Position = UDim2.new(0, 20, 1, -50)
+YesBtn.BackgroundColor3 = Colors.Danger
+YesBtn.Text = "Да, закрыть"
+YesBtn.TextColor3 = Colors.TextMain
+YesBtn.Font = Enum.Font.GothamBold
+YesBtn.TextSize = 13
+YesBtn.ZIndex = 57
+YesBtn.Parent = ConfirmBox
+AddCorner(YesBtn, 10)
+
+local NoBtn = Instance.new("TextButton")
+NoBtn.Size = UDim2.new(0, 124, 0, 36)
+NoBtn.Position = UDim2.new(1, -144, 1, -50)
+NoBtn.BackgroundColor3 = Colors.Element
+NoBtn.Text = "Нет"
+NoBtn.TextColor3 = Colors.TextMain
+NoBtn.Font = Enum.Font.GothamSemibold
+NoBtn.TextSize = 13
+NoBtn.ZIndex = 57
+NoBtn.Parent = ConfirmBox
+AddCorner(NoBtn, 10)
+
+-- ==================== DRAG, RESIZE & LOOPS ====================
+local dragging, dragInput, dragStart, startPos
+TopBar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = MainFrame.Position
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then dragging = false end
+		end)
+	end
+end)
+
+TopBar.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		dragInput = input
+	end
+end)
+
+local resizing, resizeStart, startSize
+ResizeDot.MouseEnter:Connect(function()
+	TweenService:Create(ResizeDot, TweenInfo.new(0.15), {Size = UDim2.new(0, 20, 0, 20), BackgroundTransparency = 0}):Play()
+end)
+ResizeDot.MouseLeave:Connect(function()
+	if not resizing then
+		TweenService:Create(ResizeDot, TweenInfo.new(0.15), {Size = UDim2.new(0, 16, 0, 16), BackgroundTransparency = 0.15}):Play()
+	end
+end)
+
+ResizeDot.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		resizing = true
+		resizeStart = input.Position
+		startSize = MainFrame.Size
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				resizing = false
+				TweenService:Create(ResizeDot, TweenInfo.new(0.15), {Size = UDim2.new(0, 16, 0, 16), BackgroundTransparency = 0.15}):Play()
+			end
+		end)
+	end
+end)
+
+local endConn = UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		slidingSnow = false
+		slidingMySpeed = false
+		slidingMyJump = false
+		slidingFlySpeed = false
+		slidingArrowDist = false
+		slidingArrowSize = false
+		slidingMenuScale = false
+		slidingSoundVol = false
+		slidingFocusFade = false
+		slidingMyFov = false
+		SetSliderFocusMode(nil)
+	end
+end)
+
+local moveConn = UserInputService.InputChanged:Connect(function(input)
+	if slidingSnow and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		UpdateSnowSpeed(input.Position.X)
+	elseif slidingMySpeed and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		UpdateMySpeed(input.Position.X)
+	elseif slidingMyJump and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		UpdateMyJump(input.Position.X)
+	elseif slidingFlySpeed and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		UpdateFlySpeed(input.Position.X)
+	elseif slidingArrowDist and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		UpdateArrowDist(input.Position.X)
+	elseif slidingArrowSize and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		UpdateArrowSize(input.Position.X)
+	elseif slidingMenuScale and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		UpdateMenuScale(input.Position.X)
+	elseif slidingSoundVol and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		UpdateSoundVol(input.Position.X)
+	elseif slidingFocusFade and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		UpdateFocusFade(input.Position.X)
+	elseif slidingMyFov and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		UpdateMyFov(input.Position.X)
+	elseif input == dragInput and dragging then
+		local delta = input.Position - dragStart
+		MainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+	elseif resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - resizeStart
+		local newW = math.clamp(startSize.X.Offset + delta.X, MIN_SIZE.X, MAX_SIZE.X)
+		local newH = math.clamp(startSize.Y.Offset + delta.Y, MIN_SIZE.Y, MAX_SIZE.Y)
+		MainFrame.Size = UDim2.new(0, newW, 0, newH)
+	end
+end)
+
+local speedHoldConn = RunService.Heartbeat:Connect(function()
+	if isDestroyed then return end
+	local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+	if hum and hum:GetState() ~= Enum.HumanoidStateType.Dead then
+		hum.WalkSpeed = MyWalkSpeed
+		hum.UseJumpPower = true
+		hum.JumpPower = MyJumpPower
+	end
+	if Workspace.CurrentCamera and Workspace.CurrentCamera.FieldOfView ~= MyFovValue then
+		Workspace.CurrentCamera.FieldOfView = MyFovValue
+	end
+end)
+
+local charAddedConn = LocalPlayer.CharacterAdded:Connect(function()
+	if isDestroyed then return end
+	ClearFlyForces()
+	savedNoclipCollide = {}
+	task.wait(0.2)
+	if isDestroyed then return end
+	if isFlying then
+		StartFly()
+	end
+	if isNoclip then
+		StartNoclip()
+	end
+end)
+
+local snowConn = RunService.RenderStepped:Connect(function(dt)
+	if isDestroyed or not SnowEnabled or not isOpen then return end
+	local frameH = MainFrame.AbsoluteSize.Y
+	if frameH <= 0 then return end
+
+	for _, fl in ipairs(Snowflakes) do
+		local curPos = fl.Obj.Position
+		local stepY = (SnowSpeed * fl.SpeedMult * dt) / frameH
+		local newY = curPos.Y.Scale + stepY
+		local newX = (curPos.X.Scale + fl.Drift * dt) % 1
+
+		if newY > 1.05 then
+			newY = -0.05
+			newX = math.random()
+		end
+		fl.Obj.Position = UDim2.new(newX, 0, newY, 0)
+		fl.Obj.Rotation = (fl.Obj.Rotation + fl.SpinSpeed * dt) % 360
+	end
+end)
+
+local activeTween = nil
+local function SetMenuState(state)
+	if isDestroyed then return end
+	isOpen = state
+	if activeTween then activeTween:Cancel() end
+
+	if isOpen then
+		MainFrame.Visible = true
+		activeTween = TweenService:Create(UIScale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = MenuScaleMultiplier})
+		activeTween:Play()
+	else
+		SetSliderFocusMode(nil)
+		activeTween = TweenService:Create(UIScale, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {Scale = 0})
+		activeTween:Play()
+		activeTween.Completed:Connect(function(playbackState)
+			if playbackState == Enum.PlaybackState.Completed and not isOpen and not isDestroyed then
+				MainFrame.Visible = false
+			end
+		end)
+	end
+end
+
+SetMenuState(true)
+
+local keyConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if isDestroyed then return end
+	if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+
+	if isBindingKey then
+		if input.KeyCode ~= Enum.KeyCode.Unknown then
+			BoundTeleportKey = input.KeyCode
+			isBindingKey = false
+			PlayUiSound(true)
+			BindTpKeyBtn.Text = "  Бинд клавиши (ТП 1→5 по 0.2с): [" .. BoundTeleportKey.Name .. "]"
+			BindTpKeyBtn.TextColor3 = Color3.fromRGB(130, 255, 150)
+		end
+		return
+	end
+
+	if isBindingMenuKey then
+		if input.KeyCode ~= Enum.KeyCode.Unknown then
+			CustomMenuKey = input.KeyCode
+			isBindingMenuKey = false
+			PlayBindSound()
+			MenuKeyBindBtn.Text = "  Кнопка открытия чита: [" .. CustomMenuKey.Name .. "]"
+			Menu
